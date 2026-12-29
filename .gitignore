@@ -1,0 +1,28 @@
+# Environnements virtuels
+.venv/
+venv/
+env/
+
+# Caches Python & tests
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Packaging & Distribution
+build/
+dist/
+*.egg-info/
+.eggs/
+
+# Sorties de démonstration & visuels générés
+demo_outputs/
+*.html
+*.svg
+
+# Éditeurs & OS
+.vscode/
+.idea/
+.DS_Store
