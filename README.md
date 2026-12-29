@@ -1,6 +1,6 @@
 # `isi_sketch` — Théorie des Esquisses & Modélisation Catégorique en Python
 
-`isi_sketch` est une bibliothèque Python haute performance dédiée à la **théorie des esquisses d'Ehresmann** (*sketches*), à la saturation automatique de graphes compositifs, à la validation de modèles dans \(\mathbf{Set}\) (finis ou infinis) et à la **migration fonctorielle de bases de données**.
+`isi_sketch` est une bibliothèque Python dédiée à la **théorie des esquisses d'Ehresmann** (*sketches*), à la saturation automatique de graphes compositifs, à la validation de modèles dans \(\mathbf{Set}\) (finis ou infinis) et à la **migration fonctorielle de bases de données**.
 
 ## Fonctionnalités principales
 
