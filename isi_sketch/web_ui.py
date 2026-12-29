@@ -4,6 +4,8 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 import webbrowser
 
 from .apps import auditer_factures, fusionner_textes_csv, verifier_planning
+from .llm_agent import CertifiedKnowledgeExtractor, make_openai_compat_backend
+from .logic import And, EqPath, ForAll, UniqueKey, syntaxize_theory
 
 HTML_PAGE = """<!DOCTYPE html>
 <html lang="fr">
@@ -46,6 +48,7 @@ HTML_PAGE = """<!DOCTYPE html>
     <button class="tab-btn active" onclick="openTab('tab-csv', this)">1. Fusionner deux fichiers CSV / Excel</button>
     <button class="tab-btn" onclick="openTab('tab-fact', this)">2. Vérifier mes Devis & Factures</button>
     <button class="tab-btn" onclick="openTab('tab-plan', this)">3. Vérifier mon Planning</button>
+    <button class="tab-btn" onclick="openTab('tab-ai', this)">4. Assistant IA Anti-Hallucination</button>
   </div>
 
   <!-- ONGLET 1 : FUSION CSV -->
@@ -143,6 +146,34 @@ HTML_PAGE = """<!DOCTYPE html>
 
     <button class="btn" onclick="runPlanForm()">Vérifier mon planning</button>
     <div id="plan-out"></div>
+  </div>
+
+  <!-- ONGLET 4 : ASSISTANT IA ANTI-HALLUCINATION -->
+  <div id="tab-ai" class="panel">
+    <h2 style="margin-top:0;">Extracteur IA Certifié (Boucle Anti-Hallucination)</h2>
+    <p style="color:#475569; font-size:14px;">Collez un texte libre (email, résumé de contrat, compte-rendu). L'IA extrait les contrats et factures, puis l'esquisse mathématique vérifie la cohérence et force l'IA à se corriger en cas d'erreur.</p>
+
+    <div class="step">
+      <span class="step-title">Étape 1 : Connexion à votre IA locale ou en ligne</span>
+      <div class="grid2">
+        <div>
+          <label><strong>Adresse du serveur (llama-server / Ollama)</strong></label>
+          <input type="text" id="ai-url" value="http://127.0.0">
+        </div>
+        <div>
+          <label><strong>Nom du modèle</strong></label>
+          <input type="text" id="ai-model" value="qwen2.5-coder-3b-instruct">
+        </div>
+      </div>
+    </div>
+
+    <div class="step">
+      <span class="step-title">Étape 2 : Texte à analyser par l'IA</span>
+      <textarea id="ai-text" style="width:100%; height:95px; padding:10px; border:1px solid #94a3b8; border-radius:8px; font-family:inherit; font-size:14px; box-sizing:border-box;">Le contrat cadre c_2026 a été signé en EUR avec le client Acme. La facture inv_501 rattachée au contrat c_2026 vient d'être émise.</textarea>
+    </div>
+
+    <button class="btn" onclick="runAiExtract()">Étape 3 : Extraire et vérifier avec l'IA</button>
+    <div id="ai-out"></div>
   </div>
 
   <script>
@@ -262,6 +293,28 @@ HTML_PAGE = """<!DOCTYPE html>
       box.className = data.ok ? 'ok' : 'err';
       box.innerText = data.ok ? '✅ ' + data.resume : '❌ ' + data.erreurs.join(' | ');
     }
+    async function runAiExtract() {
+      const box = document.getElementById('ai-out');
+      box.className = 'step';
+      box.innerText = '⏳ Extraction et vérification mathématique en cours...';
+      const res = await fetch('/api/ai-extract', {
+        method: 'POST',
+        body: JSON.stringify({
+          url: document.getElementById('ai-url').value,
+          model: document.getElementById('ai-model').value,
+          text: document.getElementById('ai-text').value
+        })
+      });
+      const data = await res.json();
+      if (!data.ok) {
+        box.className = 'err';
+        box.innerText = '❌ ' + (data.error || data.error_message);
+        return;
+      }
+      const rowsHtml = Object.entries(data.tables).map(([k, v]) => `<li><strong>${k}</strong> : ${v.join(', ') || '(aucun)'}</li>`).join('');
+      box.className = 'ok';
+      box.innerHTML = `✅ Extraction certifiée sans hallucination !<ul>${rowsHtml}</ul>`;
+    }
   </script>
 </body>
 </html>"""
@@ -287,6 +340,37 @@ class _AppHandler(BaseHTTPRequestHandler):
                     colonne_cle=body.get("colonne_cle", "email"),
                 )
                 out = json.dumps({"ok": True, **merged}, ensure_ascii=False).encode("utf-8")
+            elif self.path == "/api/ai-extract":
+                axioms = [
+                    ForAll(
+                        "inv", "Invoice",
+                        And((
+                            EqPath(("invoice_contract", "contract_currency"), ("invoice_currency",)),
+                            UniqueKey("Invoice", ("invoice_currency",)),
+                        )),
+                    )
+                ]
+                schema, ext_sk = syntaxize_theory(
+                    entities=["Contract", "Invoice"],
+                    types={"Currency": ("EUR", "USD")},
+                    arrows=[
+                        ("contract_currency", "Contract", "Currency"),
+                        ("invoice_contract", "Invoice", "Contract"),
+                        ("invoice_currency", "Invoice", "Currency"),
+                    ],
+                    axioms=axioms,
+                    max_depth=2,
+                )
+                llm_fn = make_openai_compat_backend(
+                    base_url=body.get("url", "http://127.0.0"),
+                    model=body.get("model", "qwen2.5-coder-3b-instruct"),
+                )
+                rep = CertifiedKnowledgeExtractor(schema, ext_sk).extract_from_text(body.get("text", ""), llm_fn, max_retries=3)
+                if rep.is_valid and rep.model is not None:
+                    tables_dict = {str(o.value): list(elems) for o, elems in rep.model.sets.items()}
+                    out = json.dumps({"ok": True, "tables": tables_dict}, ensure_ascii=False).encode("utf-8")
+                else:
+                    out = json.dumps({"ok": False, "error_message": rep.error_message}, ensure_ascii=False).encode("utf-8")
             elif self.path == "/api/audit":
                 res = auditer_factures(body.get("contrats", []), body.get("factures", []))
                 out = json.dumps({"ok": res.ok, "resume": res.resume, "erreurs": res.erreurs}, ensure_ascii=False).encode("utf-8")

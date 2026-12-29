@@ -82,3 +82,4 @@ Cet assistant permet à tout utilisateur non averti de :
 1. **Fusionner et dédupliquer deux fichiers Excel / CSV** (virgule ou point-virgule) avec aperçu et téléchargement direct.
 2. **Auditer ses devis et factures** (détection des doublons et incohérences client/devise).
 3. **Vérifier un planning d'étapes** (détection des dépendances manquantes ou boucles bloquantes).
+4. **Piloter l'Assistant IA Anti-Hallucination** connecté directement au serveur local `llama-server` / Ollama (`http://127.0.0`) pour extraire et certifier des données depuis un texte libre.
