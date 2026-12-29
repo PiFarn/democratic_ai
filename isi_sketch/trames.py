@@ -245,3 +245,42 @@ class LogicTrames:
         d_o, d_a, d_p, d_c = GraphBuilder({O1, X, Y, XY}, {eps, c, p1, p2}, max_depth=1).build()
         Td = Trame(CompositiveGraph(d_o, d_a, composition=d_c, composable_pairs=d_p))
         return cls._wrap_inclusion(Tg, Td, "h_list", "universel")
+
+class TrameSemantics:
+    """
+    Sémantique catégorique effective d'un système de trames dans Ens (C. Lair, Diagrammes 18, §3–4, p. 13-22).
+    Calcule concrètement les prolongements co-universels a_h(M) et universels b_h(M).
+    """
+
+    @staticmethod
+    def eval_negation(universe_X: tuple[Any, ...], subset_S: tuple[Any, ...]) -> tuple[Any, ...]:
+        """Prolongement co-universel h_neg (Diag. 21, p. 38) : complémentaire S'' = X \\ S'."""
+        s_set = set(subset_S)
+        return tuple(x for x in universe_X if x not in s_set)
+
+    @staticmethod
+    def eval_conjunction(s1: tuple[Any, ...], s2: tuple[Any, ...]) -> tuple[Any, ...]:
+        """Prolongement co-universel h_et (Diag. 17, p. 37) : intersection S' = S1 n S2."""
+        s2_set = set(s2)
+        return tuple(x for x in s1 if x in s2_set)
+
+    @staticmethod
+    def eval_disjunction(s1: tuple[Any, ...], s2: tuple[Any, ...]) -> tuple[Any, ...]:
+        """Prolongement universel h_ou (Diag. 18, p. 37) : réunion S' = S1 U S2."""
+        seen = set(s1)
+        return tuple(list(s1) + [x for x in s2 if x not in seen])
+
+    @staticmethod
+    def eval_existential(universe_X: tuple[Any, ...], rel_XY: set[tuple[Any, Any]]) -> tuple[Any, ...]:
+        """Prolongement universel h_exist (Diag. 19, p. 38) : {x in X | exists y, (x, y) in S'}."""
+        proj = {x for (x, _y) in rel_XY}
+        return tuple(x for x in universe_X if x in proj)
+
+    @staticmethod
+    def eval_universal(
+        universe_X: tuple[Any, ...],
+        universe_Y: tuple[Any, ...],
+        rel_XY: set[tuple[Any, Any]],
+    ) -> tuple[Any, ...]:
+        """Prolongement co-universel h_univ (Diag. 20, p. 38) : {x in X | forall y in Y, (x, y) in S'}."""
+        return tuple(x for x in universe_X if all((x, y) in rel_XY for y in universe_Y))

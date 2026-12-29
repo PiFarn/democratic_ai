@@ -92,3 +92,16 @@ from .logic import Formula, EqPath, UniqueKey, SurjectiveCover, And, ForAll, syn
 from .tensor import tensor_square, tensor_full, tensor_cartesian, tensor_square_functors, tensor_full_functors, functor_graph
 from .trames import Trame, TrameMorphism, ProlongementSpec, TrameSystem, LogicTrames
 from .patchworks import Patchwork, PatchworkFigure, PatchworkTriangle, PatchworkCone, PatchworkMorphism, transform_triangle, transform_figure
+
+from .llm_agent import (
+    CertifiedKnowledgeExtractor,
+    make_browser_cli_backend,
+    make_llamacpp_backend,
+    make_openai_compat_backend,
+)
+
+from .prototypes import Propagator, NaturalMetamorphosis, generate_prototype
+from .enriched import JTensorSystem, JEnrichedSystem
+from .trames import TrameSemantics
+from .patchworks import TransformationStandard, ComparisonProtocol
+from .logic import classify_theory, semantize_cocones

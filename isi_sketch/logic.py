@@ -126,3 +126,71 @@ def semantize_sketch(ext_sketch: ExtendedSketch) -> list[str]:
             formulas.append(f"∀ {vars_str}, ∃! x:{c.summit.value}, ({eqs_str})")
 
     return formulas
+
+def classify_theory(axioms: Iterable[Formula]) -> str:
+    """
+    Classification syntaxique d'une théorie du premier ordre (A. Molinier, Chap. 2.5, p. 35-43 & Table B.1) :
+    - 'theorie_equationnelle' : uniquement des égalités de chemins (=)
+    - 'theorie_substantiellement_algebrique' : égalités + clés d'unicité (UniqueKey)
+    - 'theorie_existentielle' : conjonctions + couvertures existentielles (SurjectiveCover)
+    - 'theorie_substantiellement_geometrique' : cas général
+    """
+    has_eq = False
+    has_unique = False
+    has_cover = False
+
+    def inspect(phi: Formula) -> None:
+        nonlocal has_eq, has_unique, has_cover
+        if isinstance(phi, ForAll):
+            inspect(phi.body)
+        elif isinstance(phi, And):
+            for c in phi.clauses:
+                inspect(c)
+        elif isinstance(phi, EqPath):
+            has_eq = True
+        elif isinstance(phi, UniqueKey):
+            has_unique = True
+        elif isinstance(phi, SurjectiveCover):
+            has_cover = True
+
+    for ax in axioms:
+        inspect(ax)
+
+    if not has_unique and not has_cover:
+        return "theorie_equationnelle"
+    if has_unique and not has_cover:
+        return "theorie_substantiellement_algebrique"
+    if has_cover and not has_unique and not has_eq:
+        return "theorie_existentielle"
+    return "theorie_substantiellement_geometrique"
+
+def semantize_cocones(ext_sketch: ExtendedSketch) -> list[str]:
+    """
+    Sémantisation complète des cônes inductifs limites potentielles (A. Molinier, §6.1.2, p. 89-91) :
+    - Indexation vide : forall y_q, ~(y_q = y_q)
+    - Indexation discrète : disjonction exclusive (V!) de l'existence unique (E!)
+    - Indexation connexe : couverture (V E) + condition de connexion par zigzag.
+    """
+    axioms: list[str] = []
+    for cc in ext_sketch.base.cocones:
+        idx = cc.base.dom
+        idx_objs = tuple(sorted(idx.objects, key=lambda o: str(o.value)))
+        non_id_arrs = [a for a in idx.arrows if not str(a.value).startswith("id_")]
+
+        if not idx_objs:
+            axioms.append(f"∀ y:{cc.summit.value}, ¬(y = y)")
+        elif not non_id_arrs:
+            # Indexation discrète -> disjonction exclusive (p. 90)
+            branches = " ∨! ".join(
+                f"∃! x_{i.value}:{cc.base.obj_map[i].value}, {cc.injections[i].value}(x_{i.value}) = y"
+                for i in idx_objs
+            )
+            axioms.append(f"∀ y:{cc.summit.value}, ({branches})")
+        else:
+            # Indexation connexe -> couverture + égalité par zigzag (p. 90)
+            cover = " ∨ ".join(
+                f"∃ x_{i.value}:{cc.base.obj_map[i].value}, {cc.injections[i].value}(x_{i.value}) = y"
+                for i in idx_objs
+            )
+            axioms.append(f"∀ y:{cc.summit.value}, ({cover}) [avec connexion par zigzag]")
+    return axioms

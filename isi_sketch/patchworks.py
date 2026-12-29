@@ -249,3 +249,47 @@ class PatchworkMorphism:
         if self.cod is not other.dom:
             raise ValueError("Homomorphismes de patchworks non consécutifs.")
         return PatchworkMorphism(self.dom, _compose_functors(self.supp, other.supp), other.cod)
+
+@dataclass(frozen=True, slots=True)
+class TransformationStandard:
+    """
+    A-Standard catégorique de transformations D = (P, theta, Ecat, Eob, phi, U, mu)
+    (C. Lair, Diagrammes 29, §2, Tableau 9, p. 13-15).
+    Définit les transformations conformes t = (m1, n, m2) : m1 ->_D m2 vérifiant
+    n o phi(e_DOM) = m1 o theta et n o phi(e_CODOM) = m2 o theta.
+    """
+    ref_patchwork: Patchwork
+    co_weakening: PatchworkMorphism  # theta : phi(E_OB) -> P
+    corep_ob: Patchwork
+    corep_fl: Patchwork
+    e_dom: Functor  # supp(E_OB) -> supp(E_FL)
+    e_codom: Functor  # supp(E_OB) -> supp(E_FL)
+
+    def verify_conformance(self, m1: SetModel, weak_n: SetModel, m2: SetModel) -> bool:
+        """Vérifie que t = (m1, weak_n, m2) est conforme au standard D (Tableau 9, p. 15)."""
+        theta_f = self.co_weakening.supp
+        m1_theta = self.ref_patchwork._restrict(m1, theta_f)
+        m2_theta = self.ref_patchwork._restrict(m2, theta_f)
+        n_dom = self.corep_fl._restrict(weak_n, self.e_dom)
+        n_codom = self.corep_fl._restrict(weak_n, self.e_codom)
+        if n_dom != m1_theta or n_codom != m2_theta:
+            raise ValueError("Transformation non conforme au A-standard D (bords domaine/codomaine incompatibles).")
+        return True
+
+@dataclass(frozen=True, slots=True)
+class ComparisonProtocol:
+    """
+    A-Protocole fonctoriel de comparaison d = (D, h, nu, D') : D -> D'
+    (C. Lair, Diagrammes 29, §2, Tableau 10, p. 16-17) vérifiant h o COAFF(D) = COAFF(D') o nu(E_OB).
+    """
+    dom_std: TransformationStandard
+    cod_std: TransformationStandard
+    patchwork_map: PatchworkMorphism  # h : PATCH(D) -> PATCH(D')
+    nu_ob: Functor
+    nu_fl: Functor
+
+    def __post_init__(self) -> None:
+        lhs = _compose_functors(self.dom_std.co_weakening.supp, self.patchwork_map.supp)
+        rhs = _compose_functors(self.nu_ob, self.cod_std.co_weakening.supp)
+        if lhs != rhs:
+            raise ValueError("Protocole de comparaison invalide : h o COAFF(D) != COAFF(D') o nu(E_OB).")

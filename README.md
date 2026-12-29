@@ -9,6 +9,7 @@
 * **Bibliothèque standard & Visualisation (`library.py`)** : Esquisses et constructeurs prêts à l'emploi (`group`, `category`, `ring`), détection d'isomorphismes (`find_isomorphism`) et tableaux de bord HTML/SVG autonomes.
 * **Modèles libres (`free.py`)** : Construction par point fixe et congruence du modèle initial engendré par générateurs et relations (`FreeModelBuilder`).
 * **Bases de données catégoriques (`cql.py`)** : Schémas relationnels (`RelationalSchema`), intégrité référentielle, triplet complet des migrations adjointes ($\Sigma_F \dashv \Delta_F \dashv \Pi_F$) et rapports HTML comparatifs (`export_migration_report`).
+* **Extracteur IA Universel (`llm_agent.py`)** : Pipeline `CertifiedKnowledgeExtractor` compatible avec `llama-server`/Ollama (`make_openai_compat_backend`), modèles `.gguf` locaux (`make_llamacpp_backend`) et LLMs web (`make_browser_cli_backend`), couplant extraction JSON, normalisation et boucle anti-hallucination.
 * **IA Neuro-Symbolique & Guardrails (`guardrail.py`)** : Vérificateur anti-hallucination (`CategoricalGuardrail`) validant les sorties structurées d'un LLM contre les invariants d'une esquisse avec boucle d'auto-correction (`refine_loop`).
 * **Familles monomorphes/épimorphes, Purification & Polarisation (`families.py`)** : Contraintes d'unicité (`ProjectiveFamily`), de couverture (`InductiveFamily`), purification complète $\mathbb{E} \mapsto \mathrm{Pure}(\mathbb{E})$ en cônes projectifs/inductifs et polarisation $\mathrm{Pol}(\mathbb{E})$ (Molinier, Chap. 3).
 * **Compilateur Logique du 1er Ordre (`logic.py`)** : Syntaxisation (`syntaxize_theory`) d'axiomes logiques ($\forall, \land, =, \text{UniqueKey}, \text{SurjectiveCover}$) en esquisses et sémantisation inverse (`semantize_sketch`) (Molinier, Chap. 5 & 6).
@@ -23,7 +24,7 @@
 pip install --no-build-isolation -e .
 ```
 
-### Exécuter la suite complète de tests unitaires (21 tests)
+### Exécuter la suite complète de tests unitaires (22 tests)
 
 ```bash
 pytest -v
@@ -47,3 +48,24 @@ python -m isi_sketch validate --model z4_add.json
 python -m isi_sketch compare --model1 z4_add.json --model2 z4_mul.json --carrier G --op m -o diff.html
 python -m isi_sketch migrate --kind sigma --instance source.json --mapping foncteur.json --output-model out.json --report-html rapport.html
 ```
+
+## Agent IA Neuro-Symbolique (Anti-Hallucination & GraphRAG)
+
+```bash
+# Avec un serveur local llama.cpp / Ollama (GPU Vulkan/CUDA ou CPU)
+python examples/ai_neuro_symbolic_agent.py --backend openai --url http://127.0.0.1:8080/v1 --model qwen2.5-coder-3b-instruct
+
+# Avec un fichier .gguf quantifié local
+python examples/ai_neuro_symbolic_agent.py --backend gguf --model ../isi_ia/isi_lair/models/qwen2.5-coder-1.5b-instruct-q4_k_m.gguf
+
+# Avec n'importe quel LLM en ligne (ChatGPT, Claude, Gemini, Mistral) par copier-coller
+python examples/ai_neuro_symbolic_agent.py --backend browser
+```
+
+## Extensions avancées (Lair & Molinier)
+
+* **Propagateurs & Prototypes engendrés (`prototypes.py`)** : `Propagator`, `NaturalMetamorphosis` et complétion `generate_prototype` (*Diagrammes* 49-50).
+* **$\mathcal{J}$-Systèmes tensoriels & enrichis (`enriched.py`)** : `JTensorSystem`, `JEnrichedSystem` et catégories compagnons $\mathbf{A}^*_J$ (*Diagrammes* 43-44).
+* **Sémantique effective des Trames (`trames.py`)** : Évaluation des opérateurs de prolongement $a_h, b_h$ via `TrameSemantics` (*Diagrammes* 18).
+* **Standards & Protocoles de Patchworks (`patchworks.py`)** : `TransformationStandard` et `ComparisonProtocol` (*Diagrammes* 29).
+* **Classification de théories (`logic.py`)** : Détection automatique des théories équationnelles, substantiellement algébriques, existentielles ou géométriques (`classify_theory`, Molinier Chap. 2.5).

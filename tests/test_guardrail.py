@@ -46,3 +46,53 @@ def test_categorical_guardrail_self_refine():
     assert report.is_valid is True
     assert len(attempts) == 2
     assert "HALLUCINATION DÉTECTÉE" in attempts[1]
+
+def test_certified_knowledge_extractor_normalization_and_refine():
+    from isi_sketch import And, CertifiedKnowledgeExtractor, EqPath, ForAll, UniqueKey, syntaxize_theory
+
+    axioms = [
+        ForAll(
+            "inv", "Invoice",
+            And((
+                EqPath(("invoice_contract", "contract_currency"), ("invoice_currency",)),
+                UniqueKey("Invoice", ("invoice_currency",)),
+            )),
+        )
+    ]
+    schema, ext_sketch = syntaxize_theory(
+        entities=["Contract", "Invoice"],
+        types={"Currency": ("EUR", "USD")},
+        arrows=[
+            ("contract_currency", "Contract", "Currency"),
+            ("invoice_contract", "Invoice", "Contract"),
+            ("invoice_currency", "Invoice", "Currency"),
+        ],
+        axioms=axioms,
+        max_depth=2,
+    )
+
+    extractor = CertifiedKnowledgeExtractor(schema, ext_sketch)
+    calls = []
+
+    def mock_llm(prompt: str) -> str:
+        calls.append(prompt)
+        if "ATTENTION" not in prompt:
+            # Passe 1 : format objet imbriqué + hallucination de devise (USD vs EUR)
+            return """```json
+{
+  "tables": {"Contract": [{"id": "c_1"}], "Invoice": [{"id": "f_1"}]},
+  "relations": {
+    "contract_currency": {"c_1": "EUR"},
+    "invoice_contract": {"f_1": "c_1"},
+    "invoice_currency": {"f_1": "USD"}
+  }
+}
+```"""
+        # Passe 2 : auto-correction après feedback catégorique
+        return """{"tables": {"Contract": ["c_1"], "Invoice": ["f_1"]}, "relations": {"contract_currency": {"c_1": "EUR"}, "invoice_contract": {"f_1": "c_1"}, "invoice_currency": {"f_1": "EUR"}}}"""
+
+    report = extractor.extract_from_text("Contrat c_1 en EUR avec facture f_1.", mock_llm, max_retries=3)
+    assert report.is_valid is True
+    assert len(calls) == 2
+    assert report.model is not None
+    assert report.model.sets[schema.entities["Invoice"]] == ("f_1",)
