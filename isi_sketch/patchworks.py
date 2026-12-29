@@ -187,3 +187,65 @@ class Patchwork:
                     )
 
         return True
+
+def _compose_functors(f1: Functor, f2: Functor) -> Functor:
+    """Calcule le foncteur composé f2 o f1 : dom(f1) -> cod(f2)."""
+    if f1.cod is not f2.dom and set(f1.cod.objects) != set(f2.dom.objects):
+        raise ValueError("Foncteurs non composables.")
+    return Functor(
+        dom=f1.dom,
+        cod=f2.cod,
+        obj_map={o: f2.obj_map[f1.obj_map[o]] for o in f1.dom.objects},
+        arr_map={a: f2.arr_map[f1.arr_map[a]] for a in f1.dom.arrows},
+    )
+
+def transform_triangle(tri: PatchworkTriangle, f: Functor) -> PatchworkTriangle:
+    """
+    Transformé f(T) = (Gamma, f o lambda, beta, f o rho, Delta) d'un triangle T
+    par un foncteur f : S -> S' (C. Lair, Diagrammes 29, §1, Tableau 5, p. 7).
+    """
+    return PatchworkTriangle(
+        left_pw=tri.left_pw,
+        left_functor=_compose_functors(tri.left_functor, f),
+        base_functor=tri.base_functor,
+        right_functor=_compose_functors(tri.right_functor, f),
+        right_pw=tri.right_pw,
+    )
+
+def transform_figure(fig: PatchworkFigure, f: Functor) -> PatchworkFigure:
+    """
+    Transformée f(F) = (f(T), alpha, C) d'une figure F par un foncteur f : S -> S'
+    (C. Lair, Diagrammes 29, §1, Tableau 6, p. 7-8).
+    """
+    return PatchworkFigure(
+        triangle=transform_triangle(fig.triangle, f),
+        edge_functor=fig.edge_functor,
+        cone=fig.cone,
+    )
+
+@dataclass(frozen=True, slots=True)
+class PatchworkMorphism:
+    """
+    Homomorphisme de patchworks h = (P, f, P') : P -> P'
+    (C. Lair, Diagrammes 29, §1, p. 8) :
+    pour toute figure attachée F in FIGAT(P), la transformée f(F) appartient à FIGAT(P').
+    """
+    dom: Patchwork
+    supp: Functor
+    cod: Patchwork
+
+    def __post_init__(self) -> None:
+        if self.supp.dom is not self.dom.support or self.supp.cod is not self.cod.support:
+            raise ValueError("Le foncteur support de h doit relier SUPP(P) à SUPP(P').")
+        cod_figs = self.cod.figures
+        for fig in self.dom.figures:
+            if transform_figure(fig, self.supp) not in cod_figs:
+                raise ValueError(
+                    "Homomorphisme de patchworks invalide : la transformée f(F) n'est pas attachée à P'."
+                )
+
+    def compose(self, other: PatchworkMorphism) -> PatchworkMorphism:
+        """Composé h' o h : P -> P'' (p. 8)."""
+        if self.cod is not other.dom:
+            raise ValueError("Homomorphismes de patchworks non consécutifs.")
+        return PatchworkMorphism(self.dom, _compose_functors(self.supp, other.supp), other.cod)

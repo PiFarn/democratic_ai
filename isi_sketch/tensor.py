@@ -186,3 +186,43 @@ def functor_graph(
                         pairs.append((t1, t2))
 
     return CompositiveGraph(objs, arrows, composition=lambda v1, v2: comp_map[(v1, v2)], composable_pairs=pairs)
+
+def tensor_square_functors(f1: Functor, f2: Functor) -> Functor:
+    """Foncteur produit tensoriel creux f1 [] f2 (C. Lair, Diagrammes 47-48, §2.1.b)."""
+    dom_sq = tensor_square(f1.dom, f2.dom)
+    cod_sq = tensor_square(f1.cod, f2.cod)
+    omap = {
+        Object((x.value, y.value)): Object((f1.obj_map[x].value, f2.obj_map[y].value))
+        for x in f1.dom.objects for y in f2.dom.objects
+    }
+    amap: dict[Arrow, Arrow] = {}
+    for g in f1.dom.arrows:
+        fg = f1.arr_map[g]
+        for y in f2.dom.objects:
+            fy = f2.obj_map[y]
+            src_a = Arrow(Object((g.dom.value, y.value)), (g.value, ("obj", y.value)), Object((g.cod.value, y.value)))
+            dst_a = Arrow(Object((fg.dom.value, fy.value)), (fg.value, ("obj", fy.value)), Object((fg.cod.value, fy.value)))
+            amap[src_a] = dst_a
+    for x in f1.dom.objects:
+        fx = f1.obj_map[x]
+        for h in f2.dom.arrows:
+            fh = f2.arr_map[h]
+            src_a = Arrow(Object((x.value, h.dom.value)), (("obj", x.value), h.value), Object((x.value, h.cod.value)))
+            dst_a = Arrow(Object((fx.value, fh.dom.value)), (("obj", fx.value), fh.value), Object((fx.value, fh.cod.value)))
+            amap[src_a] = dst_a
+    return Functor(dom_sq, cod_sq, omap, amap)
+
+def tensor_full_functors(f1: Functor, f2: Functor) -> Functor:
+    """Foncteur produit tensoriel plein f1 [x] f2 (C. Lair, Diagrammes 47-48, §2.1.d)."""
+    sq_fn = tensor_square_functors(f1, f2)
+    dom_full = tensor_full(f1.dom, f2.dom)
+    cod_full = tensor_full(f1.cod, f2.cod)
+    amap = dict(sq_fn.arr_map)
+    for g in f1.dom.arrows:
+        fg = f1.arr_map[g]
+        for h in f2.dom.arrows:
+            fh = f2.arr_map[h]
+            src_d = Arrow(Object((g.dom.value, h.dom.value)), ("diag", g.value, h.value), Object((g.cod.value, h.cod.value)))
+            dst_d = Arrow(Object((fg.dom.value, fh.dom.value)), ("diag", fg.value, fh.value), Object((fg.cod.value, fh.cod.value)))
+            amap[src_d] = dst_d
+    return Functor(dom_full, cod_full, sq_fn.obj_map, amap)

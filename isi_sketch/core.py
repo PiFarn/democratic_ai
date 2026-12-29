@@ -69,6 +69,17 @@ class CompositiveGraph:
     def composables(self) -> tuple[tuple[Arrow, Arrow], ...]:
         return tuple(self._comp_cache.keys())
 
+    def dual(self) -> CompositiveGraph:
+        """Graphe à composition dual G^op (C. Lair, Diagrammes 45-46, §2.1.b)."""
+        dual_arrows = {Arrow(a.cod, a.value, a.dom) for a in self.arrows}
+        dual_pairs = [(Arrow(a2.cod, a2.value, a2.dom), Arrow(a1.cod, a1.value, a1.dom)) for a1, a2 in self.composables]
+        return CompositiveGraph(
+            self.objects,
+            dual_arrows,
+            composition=lambda v2, v1: self.composition(v1, v2),
+            composable_pairs=dual_pairs,
+        )
+
     def compose(self, a1: Arrow, a2: Arrow) -> Arrow:
         # Lookup en O(1) grâce au cache
         try:
@@ -278,6 +289,44 @@ class Functor:
             if lhs != rhs:
                 raise ValueError(f"Fonctorialité violée pour ({a1}, {a2}): {lhs} != {rhs}")
 
+
+    def __eq__(self, other: object) -> bool:
+        if not isinstance(other, Functor):
+            return False
+        return (
+            self.dom == other.dom
+            and self.cod == other.cod
+            and self.obj_map == other.obj_map
+            and self.arr_map == other.arr_map
+        )
+
+    def __hash__(self) -> int:
+        return hash((
+            self.dom,
+            self.cod,
+            tuple(sorted(self.obj_map.items(), key=lambda kv: str(kv[0].value))),
+            tuple(sorted(self.arr_map.items(), key=lambda kv: str(kv[0].value))),
+        ))
+
+    def __hash__(self) -> int:
+        return hash((
+            self.dom,
+            self.cod,
+            tuple(sorted(self.obj_map.items(), key=lambda kv: str(kv[0].value))),
+            tuple(sorted(self.arr_map.items(), key=lambda kv: str(kv[0].value))),
+        ))
+
+    def dual(self) -> Functor:
+        """Foncteur dual f^op : G^op -> G'^op (C. Lair, Diagrammes 45-46, §2.2.b)."""
+        return Functor(
+            dom=self.dom.dual(),
+            cod=self.cod.dual(),
+            obj_map=dict(self.obj_map),
+            arr_map={
+                Arrow(k.cod, k.value, k.dom): Arrow(v.cod, v.value, v.dom)
+                for k, v in self.arr_map.items()
+            },
+        )
 
 @dataclass(frozen=True, slots=True)
 class Cone:

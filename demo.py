@@ -15,16 +15,20 @@ from isi_sketch import (
     Patchwork,
     PatchworkCone,
     PatchworkFigure,
+    PatchworkMorphism,
     PatchworkTriangle,
     SurjectiveCover,
     Trame,
+    TrameSystem,
     UniqueKey,
     functor_graph,
     semantize_sketch,
     syntaxize_theory,
     tensor_cartesian,
     tensor_full,
+    tensor_full_functors,
     tensor_square,
+    tensor_square_functors,
     Arrow,
     Cocone,
     CompositiveGraph,
@@ -440,24 +444,37 @@ def run_demo() -> None:
     )
     th_formulas = semantize_sketch(ext_sketch)
     pure_sketch = ext_sketch.purify()
-    print(f"Syntaxisation logique réussie : {len(th_formulas)} axiomes générés, purification -> {len(pure_sketch.cones)} cône(s) produit fibré.")
+    polar_sketch = ext_sketch.polarize()
+    print(f"Syntaxisation logique : {len(th_formulas)} axiomes | Purification -> {len(pure_sketch.cones)} cône(s) & {len(pure_sketch.cocones)} cocône(s) | Polarisation -> {len(polar_sketch.epi_families)} famille(s) épi.")
 
-    # 9B. Produits tensoriels creux, plein, cartésien & Graphe de foncteurs (C. Lair, Diagrammes 47-48)
+    # 9B. Dualité (G^op, f^op), Produits & Foncteurs tensoriels (f [] f', f [x] f') (C. Lair, Diagrammes 45-48)
     U, V = Object("U"), Object("V")
     arr_uv = Arrow(U, "u", V)
     g_edge = CompositiveGraph({U, V}, {identity(U), identity(V), arr_uv})
+    g_dual = g_edge.dual()
     t_sq = tensor_square(g_edge, g_edge)
     t_full = tensor_full(g_edge, g_edge)
     t_cart = tensor_cartesian(g_edge, g_edge)
     F_id = Functor(g_edge, g_edge, {U: U, V: V}, {a: a for a in g_edge.arrows})
+    f_sq_fn = tensor_square_functors(F_id, F_id)
+    f_full_fn = tensor_full_functors(F_id, F_id)
     f_graph = functor_graph([F_id], [(F_id, F_id, "id_F", {U: identity(U), V: identity(V)})], g_edge)
-    print(f"Produits tensoriels de Lair : creux={len(t_sq.arrows)}, plein={len(t_full.arrows)}, cartésien={len(t_cart.arrows)} flèches | Fonc(G,G)={len(f_graph.objects)} objet.")
+    print(f"Dualité & Tenseurs de Lair : |G^op|={len(g_dual.arrows)}, creux={len(t_sq.arrows)}, plein={len(t_full.arrows)}, cartésien={len(t_cart.arrows)} | Fonc(G,G)={len(f_graph.objects)}.")
 
-    # 9C. Trames récursives d'ordre n (C. Lair, Diagrammes 18) : opérations logiques isolées sans topos
-    t_neg = LogicTrames.negation_trame()
-    t_nat = LogicTrames.nat_trame()
-    t_list = LogicTrames.list_trame()
-    print(f"Trames récursives (ordre {t_neg.order}) : négation autonome (H-), entiers Nat (H+), List(Y) du 2e ordre (H+).")
+    # 9C. Atlas complet des Trames récursives d'ordre n & Clôture héréditaire [Sigma] (C. Lair, Diagrammes 18)
+    atlas = [
+        LogicTrames.conjunction_trame(),
+        LogicTrames.disjunction_trame(),
+        LogicTrames.existential_trame(),
+        LogicTrames.universal_trame(),
+        LogicTrames.negation_trame(),
+        LogicTrames.image_trame(),
+        LogicTrames.nat_trame(),
+        LogicTrames.bool_trame(),
+        LogicTrames.list_trame(),
+    ]
+    t_sys = TrameSystem(sigma_minus=frozenset({atlas[4].h_minus[0].h})).hereditary_closure()
+    print(f"Atlas des trames de Lair ({len(atlas)} constructeurs d'ordre {atlas[0].order} sans topos) & clôture héréditaire [Sigma] validés.")
 
     # 9D. Patchworks de degré n & C-connexions en zigzag (C. Lair, Diagrammes 29)
     S_pw = Object("S")
@@ -486,8 +503,10 @@ def run_demo() -> None:
     m_S = SetModel(sk_S, {S_pw: (0, 1)}, {identity(S_pw): {0: 0, 1: 1}})
     m_opp1 = SetModel(sk_opp1, {S_pw: (0, 1)}, {identity(S_pw): {0: 0, 1: 1}, f1_p: {0: 0, 1: 0}})
     m_opp2 = SetModel(sk_opp2, {S_pw: (0, 1)}, {identity(S_pw): {0: 0, 1: 1}, f2_p: {0: 0, 1: 0}})
+    h_pw = PatchworkMorphism(pw_1, id_S_fn, pw_1)
+    assert h_pw.compose(h_pw).dom is pw_1
     assert pw_1.validate_model(m_S, opponent_models={I1_p: [m_opp1], I2_p: [m_opp2]}) is True
-    print(f"Patchwork de degré {pw_1.degree} validé par C-factorisations et C-connexion en zigzag !")
+    print(f"Patchwork de degré {pw_1.degree}, homomorphisme PatchworkMorphism et C-connexion en zigzag validés !")
 
     print("\nTous les chapitres ont réussi ! Rapports HTML générés dans ./demo_outputs/")
 

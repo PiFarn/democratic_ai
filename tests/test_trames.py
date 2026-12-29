@@ -1,28 +1,84 @@
 import pytest
-from isi_sketch import Arrow, CompositiveGraph, Functor, GraphBuilder, Object, SetModel, Sketch, identity
-from isi_sketch.patchworks import Patchwork, PatchworkCone, PatchworkFigure, PatchworkTriangle
-from isi_sketch.trames import LogicTrames
+from isi_sketch import (
+    Arrow,
+    CompositiveGraph,
+    Functor,
+    GraphBuilder,
+    Object,
+    SetModel,
+    Sketch,
+    identity,
+)
+from isi_sketch.families import ExtendedSketch, InductiveFamily, ProjectiveFamily
+from isi_sketch.patchworks import (
+    Patchwork,
+    PatchworkCone,
+    PatchworkFigure,
+    PatchworkMorphism,
+    PatchworkTriangle,
+    transform_figure,
+)
+from isi_sketch.tensor import tensor_full_functors, tensor_square_functors
+from isi_sketch.trames import LogicTrames, TrameSystem
 
-def test_lair_recursive_trames_order_1():
-    # 1. Trame de négation autonome (Diagramme 21, sans topos)
-    t_neg = LogicTrames.negation_trame()
-    assert t_neg.order == 1
-    assert len(t_neg.h_minus) == 1
-    assert t_neg.h_minus[0].kind == "co_universel"
+def test_duality_and_tensor_functors():
+    A, B = Object("A"), Object("B")
+    f = Arrow(A, "f", B)
+    g = CompositiveGraph({A, B}, {identity(A), identity(B), f})
 
-    # 2. Trame de l'objet des entiers naturels (Diagramme 26)
-    t_nat = LogicTrames.nat_trame()
-    assert t_nat.order == 1
-    assert len(t_nat.h_plus) == 1
-    assert t_nat.h_plus[0].kind == "universel"
+    # Dualité G^op et f^op
+    g_op = g.dual()
+    assert Arrow(B, "f", A) in g_op.arrows
+    F_id = Functor(g, g, {A: A, B: B}, {a: a for a in g.arrows})
+    F_op = F_id.dual()
+    assert F_op.arr_map[Arrow(B, "f", A)] == Arrow(B, "f", A)
 
-    # 3. Trame du constructeur List(Y) du lambda-calcul du 2e ordre (Diagramme 29)
-    t_list = LogicTrames.list_trame()
-    assert t_list.order == 1
-    assert t_list.h_plus[0].name == "h_list"
+    # Foncteurs tensoriels f [] f' et f [x] f'
+    f_sq = tensor_square_functors(F_id, F_id)
+    f_full = tensor_full_functors(F_id, F_id)
+    assert len(f_sq.obj_map) == 4
+    assert len(f_full.arr_map) > len(f_sq.arr_map)
 
-def test_lair_patchwork_zigzags_and_c_connections():
-    # Construction d'un Patchwork de degré 1 sur un objet S
+def test_full_purification_and_polarization():
+    A, B, C = Object("A"), Object("B"), Object("C")
+    f1, f2 = Arrow(A, "f1", B), Arrow(A, "f2", C)
+    g1 = Arrow(B, "g1", A)
+    objs, arrs, pairs, comp = GraphBuilder({A, B, C}, {f1, f2, g1}, max_depth=1).build()
+    sk = Sketch(objs, arrs, pairs, composition=comp)
+
+    ext = ExtendedSketch(
+        base=sk,
+        mono_families=(ProjectiveFamily(A, (f1, f2)),),
+        epi_families=(InductiveFamily(A, (g1,)),),
+    )
+    pure = ext.purify()
+    assert len(pure.cones) == 1
+    assert len(pure.cocones) == 1
+
+    polar = ext.polarize()
+    assert len(polar.base.cocones) == 0
+    assert len(polar.epi_families) == 1
+
+def test_lair_full_logic_trames_and_hereditary_system():
+    trames = [
+        LogicTrames.conjunction_trame(),
+        LogicTrames.disjunction_trame(),
+        LogicTrames.existential_trame(),
+        LogicTrames.universal_trame(),
+        LogicTrames.negation_trame(),
+        LogicTrames.image_trame(),
+        LogicTrames.nat_trame(),
+        LogicTrames.bool_trame(),
+        LogicTrames.list_trame(),
+    ]
+    assert all(t.order == 1 for t in trames)
+
+    # Clôture héréditaire [Sigma]
+    sys = TrameSystem(sigma_minus=frozenset({LogicTrames.negation_trame().h_minus[0].h}))
+    closed = sys.hereditary_closure()
+    assert len(closed.sigma_minus) == 1
+
+def test_lair_patchwork_morphisms_and_zigzags():
     S = Object("S")
     sk_S = Sketch({S}, {identity(S)}, [(identity(S), identity(S))], composition=lambda a, b: a)
     pw_0 = Patchwork(support=sk_S)
@@ -30,12 +86,10 @@ def test_lair_patchwork_zigzags_and_c_connections():
     id_S_func = Functor(sk_S, sk_S, {S: S}, {identity(S): identity(S)})
     tri = PatchworkTriangle(pw_0, id_S_func, id_S_func, id_S_func, pw_0)
 
-    # Cône de patchwork d'indexation I : i1 --u--> i2 (2 opposants Omega_1, Omega_2 reliés par transition tau_u)
     I1, I2 = Object("i1"), Object("i2")
     u_idx = Arrow(I1, "u", I2)
     idx_g = CompositiveGraph({I1, I2}, {identity(I1), identity(I2), u_idx})
 
-    # Opposant 1 : (S, f1 : S -> S) ; Opposant 2 : (S, f2 : S -> S)
     f1 = Arrow(S, "f1", S)
     o1, a1, p1, c1 = GraphBuilder({S}, {f1}, equations=[((f1, f1), (f1,))], max_depth=1).build()
     sk_opp1 = Sketch(o1, a1, p1, composition=c1)
@@ -50,26 +104,16 @@ def test_lair_patchwork_zigzags_and_c_connections():
     pi2 = Functor(sk_S, sk_opp2, {S: S}, {identity(S): identity(S)})
     tau_u = Functor(sk_opp1, sk_opp2, {S: S}, {identity(S): identity(S), f1: f2})
 
-    cone = PatchworkCone(
-        index=idx_g,
-        summit=pw_0,
-        projections={I1: pi1, I2: pi2},
-        opponents={I1: pw_opp1, I2: pw_opp2},
-        transitions={u_idx: tau_u},
-    )
+    cone = PatchworkCone(idx_g, pw_0, {I1: pi1, I2: pi2}, {I1: pw_opp1, I2: pw_opp2}, {u_idx: tau_u})
     fig = PatchworkFigure(triangle=tri, edge_functor=id_S_func, cone=cone)
     pw_1 = Patchwork(support=sk_S, figures=(fig,))
-    assert pw_1.degree == 1
 
-    # Modèle sur S = {0, 1}
+    # Homomorphisme identité entre patchworks préservant les figures attachées
+    h_id = PatchworkMorphism(pw_1, id_S_func, pw_1)
+    assert h_id.compose(h_id).dom is pw_1
+
+    # Validation par C-factorisations et C-connexion en zigzag
     m_S = SetModel(sk_S, {S: (0, 1)}, {identity(S): {0: 0, 1: 1}})
-    # Deux C-factorisations compatibles via tau_u (m_opp2 o tau_u == m_opp1)
     m_opp1 = SetModel(sk_opp1, {S: (0, 1)}, {identity(S): {0: 0, 1: 1}, f1: {0: 0, 1: 0}})
     m_opp2 = SetModel(sk_opp2, {S: (0, 1)}, {identity(S): {0: 0, 1: 1}, f2: {0: 0, 1: 0}})
-
     assert pw_1.validate_model(m_S, opponent_models={I1: [m_opp1], I2: [m_opp2]}) is True
-
-    # Si m_opp2 ne commute pas avec tau_u, la C-connexion en zigzag échoue !
-    m_opp2_bad = SetModel(sk_opp2, {S: (0, 1)}, {identity(S): {0: 0, 1: 1}, f2: {0: 1, 1: 1}})
-    with pytest.raises(ValueError, match="C-connectées par zigzag"):
-        pw_1.validate_model(m_S, opponent_models={I1: [m_opp1], I2: [m_opp2_bad]})

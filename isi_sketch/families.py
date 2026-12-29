@@ -18,8 +18,7 @@ from .core import (
 class ProjectiveFamily:
     """
     Famille projective (monomorphe potentielle) f = (f_i : F -> alpha(i))_{i in I}.
-    Dans Set, impose que l'application médiatrice F -> prod_i alpha(i) soit injective
-    (contraintes de clé primaire / unicité conjointe).
+    Impose que l'application médiatrice F -> prod_i alpha(i) soit injective.
     """
     summit: Object
     arrows: tuple[Arrow, ...]
@@ -35,8 +34,7 @@ class ProjectiveFamily:
 class InductiveFamily:
     """
     Famille inductive (épimorphe potentielle) g = (g_i : beta(i) -> G)_{i in I}.
-    Dans Set, impose que tout élément de G soit atteint par au moins une flèche g_i
-    (contrainte de couverture / surjectivité conjointe).
+    Impose que tout élément de G soit atteint par au moins une flèche g_i.
     """
     summit: Object
     arrows: tuple[Arrow, ...]
@@ -49,19 +47,16 @@ class InductiveFamily:
 @dataclass(slots=True)
 class ExtendedSketch:
     """
-    Esquisse générale E = (Supp(E), CP(E), CI(E), FP(E), FI(E)) au sens de Molinier (Chap. 3),
-    combinant cônes projectifs/inductifs et familles monomorphes/épimorphes.
+    Esquisse générale E = (Supp(E), CP(E), CI(E), FP(E), FI(E)) au sens de Molinier (Chap. 3).
     """
     base: Sketch
     mono_families: tuple[ProjectiveFamily, ...] = field(default_factory=tuple)
     epi_families: tuple[InductiveFamily, ...] = field(default_factory=tuple)
 
     def validate_model(self, model: SetModel) -> bool:
-        """Valide un SetModel sur les cônes et les familles monomorphes/épimorphes."""
         if model.sketch is not self.base:
             raise ValueError("Le modèle ne correspond pas au support de l'esquisse.")
 
-        # 1. Vérifier les familles monomorphes (injectivité conjointe)
         for fp in self.mono_families:
             seen: dict[tuple[Any, ...], Any] = {}
             for x in model.sets[fp.summit]:
@@ -73,7 +68,6 @@ class ExtendedSketch:
                     )
                 seen[sig] = x
 
-        # 2. Vérifier les familles épimorphes (surjectivité conjointe)
         for fi in self.epi_families:
             covered: set[Any] = set()
             for a in fi.arrows:
@@ -89,45 +83,95 @@ class ExtendedSketch:
 
     def purify(self) -> Sketch:
         """
-        Purification Pure(E) (Molinier, Déf. 3.3.2 & Prop. C.4.1) :
-        Elimine les familles monomorphes en les convertissant en cônes projectifs limites
-        d'auto-intersection (F est le produit fibré de f avec f : id_F . f == id_F . f).
+        Purification Pure(E) complète (Molinier, Déf. 3.3.2, Fig. 3.1 & Fig. 3.2) :
+        - Convertit toute famille monomorphe (à n flèches) en cône projectif limite (Fig. 3.1).
+        - Convertit toute famille épimorphe non vide en cône inductif colimite (Fig. 3.2).
         """
         new_cones = list(self.base.cones)
-        for idx, fp in enumerate(self.mono_families):
-            if len(fp.arrows) == 1:
-                f = fp.arrows[0]
-                I0, I1, I2 = Object(f"_p0_{idx}"), Object(f"_p1_{idx}"), Object(f"_p2_{idx}")
-                i1, i2 = Arrow(I1, f"_i1_{idx}", I0), Arrow(I2, f"_i2_{idx}", I0)
-                idx_g = CompositiveGraph(
-                    {I0, I1, I2},
-                    {identity(I0), identity(I1), identity(I2), i1, i2},
-                    composable_pairs=[
-                        (identity(I1), i1), (i1, identity(I0)),
-                        (identity(I2), i2), (i2, identity(I0)),
-                    ],
-                )
-                base_f = Functor(
-                    dom=idx_g,
-                    cod=self.base,
-                    obj_map={I0: f.cod, I1: fp.summit, I2: fp.summit},
-                    arr_map={
-                        identity(I0): identity(f.cod),
-                        identity(I1): identity(fp.summit),
-                        identity(I2): identity(fp.summit),
-                        i1: f,
-                        i2: f,
-                    },
-                )
-                id_s = identity(fp.summit)
-                new_cones.append(Cone(fp.summit, base_f, {I0: f, I1: id_s, I2: id_s}))
+        new_cocones = list(self.base.cocones)
 
-        purified = Sketch(
+        # 1. Familles monomorphes -> Cônes projectifs (Figure 3.1, p. 51)
+        for idx, fp in enumerate(self.mono_families):
+            I1, I2 = Object(f"_m1_{idx}"), Object(f"_m2_{idx}")
+            idx_objs = {I1, I2}
+            idx_arrows = {identity(I1), identity(I2)}
+            idx_pairs = []
+            obj_map = {I1: fp.summit, I2: fp.summit}
+            arr_map = {identity(I1): identity(fp.summit), identity(I2): identity(fp.summit)}
+            projs = {I1: identity(fp.summit), I2: identity(fp.summit)}
+
+            for k, f in enumerate(fp.arrows):
+                IA = Object(f"_ma_{idx}_{k}")
+                i1 = Arrow(I1, f"_mi1_{idx}_{k}", IA)
+                i2 = Arrow(I2, f"_mi2_{idx}_{k}", IA)
+                idx_objs.add(IA)
+                idx_arrows.update({identity(IA), i1, i2})
+                idx_pairs.extend([(identity(I1), i1), (i1, identity(IA)), (identity(I2), i2), (i2, identity(IA))])
+                obj_map[IA] = f.cod
+                arr_map[identity(IA)] = identity(f.cod)
+                arr_map[i1] = f
+                arr_map[i2] = f
+                projs[IA] = f
+
+            idx_g = CompositiveGraph(idx_objs, idx_arrows, composable_pairs=idx_pairs)
+            base_f = Functor(idx_g, self.base, obj_map, arr_map)
+            new_cones.append(Cone(fp.summit, base_f, projs))
+
+        # 2. Familles épimorphes non vides -> Cônes inductifs (Figure 3.2, p. 52)
+        for idx, fi in enumerate(self.epi_families):
+            if not fi.arrows:
+                continue
+            J1, J2 = Object(f"_e1_{idx}"), Object(f"_e2_{idx}")
+            idx_objs = {J1, J2}
+            idx_arrows = {identity(J1), identity(J2)}
+            idx_pairs = []
+            obj_map = {J1: fi.summit, J2: fi.summit}
+            arr_map = {identity(J1): identity(fi.summit), identity(J2): identity(fi.summit)}
+            injs = {J1: identity(fi.summit), J2: identity(fi.summit)}
+
+            for k, g in enumerate(fi.arrows):
+                JB = Object(f"_eb_{idx}_{k}")
+                j1 = Arrow(JB, f"_ej1_{idx}_{k}", J1)
+                j2 = Arrow(JB, f"_ej2_{idx}_{k}", J2)
+                idx_objs.add(JB)
+                idx_arrows.update({identity(JB), j1, j2})
+                idx_pairs.extend([(identity(JB), j1), (j1, identity(J1)), (identity(JB), j2), (j2, identity(J2))])
+                obj_map[JB] = g.dom
+                arr_map[identity(JB)] = identity(g.dom)
+                arr_map[j1] = g
+                arr_map[j2] = g
+                injs[JB] = g
+
+            idx_g = CompositiveGraph(idx_objs, idx_arrows, composable_pairs=idx_pairs)
+            base_f = Functor(idx_g, self.base, obj_map, arr_map)
+            new_cocones.append(Cocone(fi.summit, base_f, injs))
+
+        return Sketch(
             self.base.objects,
             self.base.arrows,
             self.base.composables,
             composition=self.base.composition,
             cones=new_cones,
-            cocones=self.base.cocones,
+            cocones=new_cocones,
         )
-        return purified
+
+    def polarize(self) -> ExtendedSketch:
+        """
+        Polarisation Pol(E) (Molinier, Déf. 3.4.2, p. 52-54) :
+        Élimine tous les cônes inductifs (CI = ()) en les convertissant en familles
+        épimorphes d'inductions (q_J : psi(J) -> Q)_{J in Ob(J)}.
+        """
+        new_epi = list(self.epi_families)
+        for cc in self.base.cocones:
+            idx_objs = tuple(sorted(cc.base.dom.objects, key=lambda o: str(o.value)))
+            new_epi.append(InductiveFamily(cc.summit, tuple(cc.injections[i] for i in idx_objs)))
+
+        polar_base = Sketch(
+            self.base.objects,
+            self.base.arrows,
+            self.base.composables,
+            composition=self.base.composition,
+            cones=self.base.cones,
+            cocones=(),
+        )
+        return ExtendedSketch(polar_base, mono_families=self.mono_families, epi_families=tuple(new_epi))
