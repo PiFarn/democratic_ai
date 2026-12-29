@@ -12,75 +12,68 @@ from .llm_agent import CertifiedKnowledgeExtractor, make_openai_compat_backend
 from .logic import And, EqPath, ForAll, SurjectiveCover, UniqueKey, classify_theory, semantize_sketch, syntaxize_theory
 from .tensor import tensor_cartesian, tensor_full, tensor_square
 
-def _render_ui_html(mode: str = "ai") -> str:
-    local_v1 = "http://" + "127.0.0.1" + ":" + "8080" + "/v1"
-    viz_cdn = "https://" + "cdn.jsdelivr.net" + "/npm/@viz-js/viz@3.4.0/lib/viz-standalone.js"
-
-    return f"""<!DOCTYPE html>
+HTML_TEMPLATE = r"""<!DOCTYPE html>
 <html lang="fr">
 <head>
   <meta charset="utf-8">
-  <title>isi_sketch — Workbench ({mode.upper()})</title>
+  <title>isi_sketch — Workbench</title>
   <style>
-    body {{ font-family: system-ui, -apple-system, sans-serif; max-width: 1040px; margin: 24px auto; padding: 0 18px; background: #f1f5f9; color: #1e293b; }}
-    header {{ background: linear-gradient(135deg, #0f172a, #1e40af); color: white; padding: 20px 26px; border-radius: 14px; margin-bottom: 18px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; }}
-    header h1 {{ margin: 0 0 4px 0; font-size: 22px; }}
-    header p {{ margin: 0; opacity: 0.9; font-size: 14px; }}
-    .mode-nav a {{ color: white; text-decoration: none; padding: 7px 13px; border-radius: 8px; font-size: 13px; font-weight: 600; background: rgba(255,255,255,0.15); margin-left: 6px; }}
-    .mode-nav a.active {{ background: #38bdf8; color: #0f172a; }}
-    .tabs {{ display: flex; gap: 10px; margin-bottom: 18px; flex-wrap: wrap; }}
-    .tab-btn {{ background: white; border: 1px solid #cbd5e1; color: #334155; padding: 11px 16px; border-radius: 10px; font-weight: 600; cursor: pointer; font-size: 14px; }}
-    .tab-btn.active {{ background: #2563eb; color: white; border-color: #2563eb; }}
-    .panel {{ display: none; background: white; border: 1px solid #cbd5e1; border-radius: 14px; padding: 24px; box-shadow: 0 2px 6px rgba(0,0,0,0.04); }}
-    .panel.active {{ display: block; }}
-    .step {{ background: #f8fafc; border-left: 4px solid #3b82f6; padding: 14px 16px; border-radius: 8px; margin-bottom: 16px; }}
-    .step-title {{ font-weight: 700; color: #1e40af; margin-bottom: 6px; display: block; }}
-    .grid2 {{ display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }}
-    input[type="text"], select, textarea, input[type="file"] {{ width: 100%; padding: 8px 10px; border: 1px solid #94a3b8; border-radius: 8px; font-size: 13px; box-sizing: border-box; background: white; }}
-    textarea {{ font-family: monospace; height: 110px; }}
-    .btn {{ background: #2563eb; color: white; border: none; padding: 11px 20px; border-radius: 8px; font-weight: 600; cursor: pointer; font-size: 14px; }}
-    .btn:hover {{ background: #1d4ed8; }}
-    .btn-sec {{ background: #e2e8f0; color: #1e293b; border: none; padding: 8px 14px; border-radius: 8px; font-weight: 600; cursor: pointer; font-size: 13px; }}
-    .btn-sec:hover {{ background: #cbd5e1; }}
-    .btn-green {{ background: #16a34a; color: white; border: none; padding: 10px 18px; border-radius: 8px; font-weight: 600; cursor: pointer; font-size: 14px; text-decoration: none; display: inline-block; }}
-    table {{ width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 14px; }}
-    th, td {{ border: 1px solid #cbd5e1; padding: 8px; text-align: left; }}
-    th {{ background: #f1f5f9; }}
-    .ok {{ background: #dcfce7; border: 1px solid #86efac; color: #166534; padding: 14px; border-radius: 10px; margin-top: 16px; font-weight: 600; }}
-    .err {{ background: #fee2e2; border: 1px solid #fca5a5; color: #991b1b; padding: 14px; border-radius: 10px; margin-top: 16px; font-weight: 600; }}
+    body { font-family: system-ui, -apple-system, sans-serif; max-width: 1040px; margin: 24px auto; padding: 0 18px; background: #f1f5f9; color: #1e293b; }
+    header { background: linear-gradient(135deg, #0f172a, #1e40af); color: white; padding: 20px 26px; border-radius: 14px; margin-bottom: 18px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; }
+    header h1 { margin: 0 0 4px 0; font-size: 22px; }
+    header p { margin: 0; opacity: 0.9; font-size: 14px; }
+    .mode-nav a { color: white; text-decoration: none; padding: 7px 13px; border-radius: 8px; font-size: 13px; font-weight: 600; background: rgba(255,255,255,0.15); margin-left: 6px; }
+    .mode-nav a.active { background: #38bdf8; color: #0f172a; }
+    .tabs { display: flex; gap: 10px; margin-bottom: 18px; flex-wrap: wrap; }
+    .tab-btn { background: white; border: 1px solid #cbd5e1; color: #334155; padding: 11px 16px; border-radius: 10px; font-weight: 600; cursor: pointer; font-size: 14px; }
+    .tab-btn.active { background: #2563eb; color: white; border-color: #2563eb; }
+    .panel { display: none; background: white; border: 1px solid #cbd5e1; border-radius: 14px; padding: 24px; box-shadow: 0 2px 6px rgba(0,0,0,0.04); }
+    .panel.active { display: block; }
+    .step { background: #f8fafc; border-left: 4px solid #3b82f6; padding: 14px 16px; border-radius: 8px; margin-bottom: 16px; }
+    .step-title { font-weight: 700; color: #1e40af; margin-bottom: 6px; display: block; }
+    .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+    input[type="text"], select, textarea, input[type="file"] { width: 100%; padding: 8px 10px; border: 1px solid #94a3b8; border-radius: 8px; font-size: 13px; box-sizing: border-box; background: white; }
+    textarea { font-family: monospace; height: 110px; }
+    .btn { background: #2563eb; color: white; border: none; padding: 11px 20px; border-radius: 8px; font-weight: 600; cursor: pointer; font-size: 14px; }
+    .btn:hover { background: #1d4ed8; }
+    .btn-sec { background: #e2e8f0; color: #1e293b; border: none; padding: 8px 14px; border-radius: 8px; font-weight: 600; cursor: pointer; font-size: 13px; }
+    .btn-green { background: #16a34a; color: white; border: none; padding: 10px 18px; border-radius: 8px; font-weight: 600; cursor: pointer; font-size: 14px; text-decoration: none; display: inline-block; }
+    table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 14px; }
+    th, td { border: 1px solid #cbd5e1; padding: 8px; text-align: left; }
+    th { background: #f1f5f9; }
+    .ok { background: #dcfce7; border: 1px solid #86efac; color: #166534; padding: 14px; border-radius: 10px; margin-top: 16px; font-weight: 600; }
+    .err { background: #fee2e2; border: 1px solid #fca5a5; color: #991b1b; padding: 14px; border-radius: 10px; margin-top: 16px; font-weight: 600; }
   </style>
-  <script src="{viz_cdn}"></script>
+  <script src="__VIZ_CDN__"></script>
 </head>
 <body>
   <header>
     <div>
       <h1>isi_sketch — Plateforme Catégorique & Neuro-Symbolique</h1>
-      <p>Espace de travail spécialisé : <strong>{mode.upper()}</strong></p>
+      <p>Espace de travail spécialisé : <strong>__MODE_LABEL__</strong></p>
     </div>
     <nav class="mode-nav">
-      <a href="/?mode=ai" class="{'active' if mode == 'ai' else ''}">IA Neuro-Symbolique</a>
-      <a href="/?mode=math" class="{'active' if mode == 'math' else ''}">Labo Mathématique</a>
-      <a href="/?mode=apps" class="{'active' if mode == 'apps' else ''}">Outils Pratiques</a>
+      <a href="/?mode=ai" class="__ACT_AI__">IA Neuro-Symbolique</a>
+      <a href="/?mode=math" class="__ACT_MATH__">Labo Mathématique</a>
+      <a href="/?mode=apps" class="__ACT_APPS__">Outils Pratiques</a>
     </nav>
   </header>
 
-  <!-- ==================== MODE 1 : IA NEURO-SYMBOLIQUE ==================== -->
-  <div style="display:{'block' if mode == 'ai' else 'none'}">
+  <div style="display:__DISP_AI__">
     <div class="tabs">
-      <button class="tab-btn active" onclick="openTab('ai-discover', this)">1. Découverte de Patterns & Induction d'Esquisse</button>
+      <button class="tab-btn active" onclick="openTab('ai-discover', this)">1. Découverte de Patterns</button>
       <button class="tab-btn" onclick="openTab('ai-llm', this)">2. Extracteur LLM Anti-Hallucination</button>
-      <button class="tab-btn" onclick="openTab('ai-patchwork', this)">3. Alignement Patchwork & Trames Monde Ouvert</button>
+      <button class="tab-btn" onclick="openTab('ai-patchwork', this)">3. Patchwork & Monde Ouvert</button>
       <button class="tab-btn" onclick="openTab('ai-code', this)">4. Architecte Code & Audit AST</button>
     </div>
 
     <div id="ai-discover" class="panel active">
       <h2 style="margin-top:0;">Découverte automatique de Patterns à partir de données brutes</h2>
-      <div class="step">
-        <span class="step-title">Données brutes à analyser (JSON)</span>
+      <div class="step"><span class="step-title">Données brutes (JSON)</span>
         <textarea id="disc-json">[
-  {{"id": "cmd1", "ref": "R-100", "ville": "Paris", "pays": "France"}},
-  {{"id": "cmd2", "ref": "R-101", "ville": "Lyon", "pays": "France"}},
-  {{"id": "cmd3", "ref": "R-102", "ville": "Berlin", "pays": "Allemagne"}}
+  {"id": "cmd1", "ref": "R-100", "ville": "Paris", "pays": "France"},
+  {"id": "cmd2", "ref": "R-101", "ville": "Lyon", "pays": "France"},
+  {"id": "cmd3", "ref": "R-102", "ville": "Berlin", "pays": "Allemagne"}
 ]</textarea>
       </div>
       <button class="btn" onclick="runDiscovery()">Induire l'esquisse et les règles cachées</button>
@@ -89,15 +82,13 @@ def _render_ui_html(mode: str = "ai") -> str:
 
     <div id="ai-llm" class="panel">
       <h2 style="margin-top:0;">Extracteur LLM Certifié (Boucle Anti-Hallucination)</h2>
-      <div class="step">
-        <span class="step-title">Serveur LLM (llama-server Vulkan local ou Ollama)</span>
+      <div class="step"><span class="step-title">Serveur LLM (llama-server Vulkan local ou Ollama)</span>
         <div class="grid2">
-          <div><label><strong>URL API</strong></label><input type="text" id="ai-url" value="{local_v1}"></div>
-          <div><label><strong>Nom du modèle</strong></label><input type="text" id="ai-model" value="qwen2.5-coder-3b-instruct"></div>
+          <div><label><strong>URL API</strong></label><input type="text" id="ai-url" value="__LOCAL_V1__"></div>
+          <div><label><strong>Modèle</strong></label><input type="text" id="ai-model" value="qwen2.5-coder-1.5b-instruct"></div>
         </div>
       </div>
-      <div class="step">
-        <span class="step-title">Texte brut à structurer</span>
+      <div class="step"><span class="step-title">Texte brut à structurer</span>
         <textarea id="ai-text" style="font-family:inherit; height:85px;">Le contrat cadre c_2026 a été signé en EUR avec le client Acme. La facture inv_501 rattachée au contrat c_2026 vient d'être émise.</textarea>
       </div>
       <button class="btn" onclick="runAiExtract()">Extraire et certifier</button>
@@ -105,32 +96,29 @@ def _render_ui_html(mode: str = "ai") -> str:
     </div>
 
     <div id="ai-patchwork" class="panel">
-      <h2 style="margin-top:0;">Alignement Souple d'Agents (Patchworks) & Raisonnement Trames (Monde Ouvert)</h2>
-      <div class="step">
-        <span class="step-title">Configuration de l'alignement sémantique (Agent 1 vs Agent 2)</span>
-        <textarea id="pw-json">{{
+      <h2 style="margin-top:0;">Alignement Souple d'Agents (Patchworks) & Trames Monde Ouvert</h2>
+      <div class="step"><span class="step-title">Configuration Agent 1 vs Agent 2</span>
+        <textarea id="pw-json">{
   "entities": ["doc1", "doc2"],
-  "agent1": {{"doc1": "Facture_Client", "doc2": "Devis_Projet"}},
-  "agent2": {{"doc1": "Invoice", "doc2": "Quote"}},
-  "synonyms": {{"Facture_Client": "Invoice", "Devis_Projet": "Quote"}}
-}}</textarea>
+  "agent1": {"doc1": "Facture_Client", "doc2": "Devis_Projet"},
+  "agent2": {"doc1": "Invoice", "doc2": "Quote"},
+  "synonyms": {"Facture_Client": "Invoice", "Devis_Projet": "Quote"}
+}</textarea>
       </div>
       <button class="btn" onclick="runPatchworkAlign()">Vérifier la C-connexion par Patchwork</button>
       <div id="pw-out"></div>
     </div>
+
     <div id="ai-code" class="panel">
       <h2 style="margin-top:0;">Architecte Logiciel & Garde-fou pour LLM Codeur</h2>
-      <p style="color:#475569; font-size:14px;">1) Audite les dépendances AST de votre package Python (cycles d'imports & couches). 2) Vérifie qu'un plan de fonctionnalité proposé par <code>qwen2.5-coder</code> associe bien chaque test unitaire au bon module.</p>
-      <div class="step">
-        <span class="step-title">1. Audit architectural d'un package Python local</span>
+      <div class="step"><span class="step-title">1. Audit architectural d'un package Python local</span>
         <div class="grid2">
           <input type="text" id="arch-pkg" value="isi_sketch">
           <button class="btn" onclick="runCodeAudit()">Auditer les imports & couches</button>
         </div>
         <div id="arch-out"></div>
       </div>
-      <div class="step">
-        <span class="step-title">2. Validation d'un plan de développement IA (Feature -> Module == Test -> Module)</span>
+      <div class="step"><span class="step-title">2. Validation d'un plan de développement IA (Feature -> Module == Test -> Module)</span>
         <textarea id="code-spec" style="font-family:inherit; height:70px;">On veut ajouter la fonctionnalité export_svg dans le module library et créer le test test_export_svg pour export_svg.</textarea>
         <button class="btn" style="margin-top:10px;" onclick="runCodePlan()">Vérifier le plan avec le LLM local</button>
         <div id="code-plan-out"></div>
@@ -138,8 +126,7 @@ def _render_ui_html(mode: str = "ai") -> str:
     </div>
   </div>
 
-  <!-- ==================== MODE 2 : LABO MATHÉMATIQUE ==================== -->
-  <div style="display:{'block' if mode == 'math' else 'none'}">
+  <div style="display:__DISP_MATH__">
     <div class="tabs">
       <button class="tab-btn active" onclick="openTab('math-viz', this)">1. Explorateur Graphique SVG</button>
       <button class="tab-btn" onclick="openTab('math-iso', this)">2. Isomorphismes de Groupes Finis</button>
@@ -148,8 +135,7 @@ def _render_ui_html(mode: str = "ai") -> str:
 
     <div id="math-viz" class="panel active">
       <h2 style="margin-top:0;">Explorateur Graphique des Esquisses Standard</h2>
-      <div class="step">
-        <span class="step-title">Sélectionnez une esquisse d'Ehresmann / Lair</span>
+      <div class="step"><span class="step-title">Sélectionnez une esquisse</span>
         <div class="grid2">
           <select id="viz-preset">
             <option value="group">Esquisse de Groupe (G, G2, G3, m, inv, e)</option>
@@ -164,21 +150,33 @@ def _render_ui_html(mode: str = "ai") -> str:
     </div>
 
     <div id="math-iso" class="panel">
-      <h2 style="margin-top:0;">Détecteur d'Isomorphismes Algébriques (find_isomorphism)</h2>
-      <p style="color:#475569; font-size:14px;">Compare deux modèles finis de l'esquisse de Groupe par invariants spectraux d'endomorphismes.</p>
+      <h2 style="margin-top:0;">Détecteur d'Isomorphismes Algébriques</h2>
       <div class="step">
         <div class="grid2">
-          <div>
-            <label><strong>Groupe 1</strong></label>
-            <select id="iso-g1">
-              <option value="z4_add">(Z/4Z, +) — Cyclique additif d'ordre 4</option>
-              <option value="z4_mul">((Z/5Z)*, x) — Multiplicatif modulo 5</option>
-              <option value="v4">V4 — Groupe de Klein (Z/2Z x Z/2Z)</option>
-            </select>
-          </div>
-          <div>
-  <!-- ==================== MODE 3 : OUTILS PRATIQUES ==================== -->
-  <div style="display:{'block' if mode == 'apps' else 'none'}">
+          <div><label><strong>Groupe 1</strong></label><select id="iso-g1"><option value="z4_add">(Z/4Z, +)</option><option value="z4_mul">((Z/5Z)*, x)</option><option value="v4">V4 (Klein)</option></select></div>
+
+          <div><label><strong>Groupe 2</strong></label><select id="iso-g2"><option value="z4_mul">((Z/5Z)*, x)</option><option value="v4">V4 (Klein)</option><option value="z4_add">(Z/4Z, +)</option></select></div>
+        </div>
+        <button class="btn" style="margin-top:12px;" onclick="runGroupIso()">Tester l'isomorphisme</button>
+      </div>
+      <div id="iso-out"></div>
+    </div>
+
+    <div id="math-logic" class="panel">
+      <h2 style="margin-top:0;">Compilateur Logique 1er Ordre & Produits Tensoriels de Lair</h2>
+      <div class="step"><span class="step-title">Combinaison d'axiomes (Molinier)</span>
+        <select id="logic-preset">
+          <option value="eq">Théorie équationnelle pure (EqPath)</option>
+          <option value="alg" selected>Théorie substantiellement algébrique (EqPath + UniqueKey)</option>
+          <option value="geom">Théorie substantiellement géométrique (EqPath + UniqueKey + SurjectiveCover)</option>
+        </select>
+        <button class="btn" style="margin-top:12px;" onclick="runMathLogic()">Compiler & Calculer les Tenseurs</button>
+      </div>
+      <div id="logic-out"></div>
+    </div>
+  </div>
+
+  <div style="display:__DISP_APPS__">
     <div class="tabs">
       <button class="tab-btn active" onclick="openTab('apps-csv', this)">1. Fusionner deux fichiers CSV / Excel</button>
       <button class="tab-btn" onclick="openTab('apps-fact', this)">2. Vérifier mes Devis & Factures</button>
@@ -190,15 +188,13 @@ def _render_ui_html(mode: str = "ai") -> str:
         <h2 style="margin:0;">Fusionner et dédupliquer deux fichiers</h2>
         <button class="btn-sec" onclick="loadCsvDemo()">Charger un exemple prêt à tester</button>
       </div>
-      <div class="step">
-        <span class="step-title">Étape 1 : Choisissez vos deux fichiers (.csv)</span>
+      <div class="step"><span class="step-title">Étape 1 : Choisissez vos deux fichiers (.csv)</span>
         <div class="grid2">
           <div><label><strong>Fichier A</strong></label><input type="file" accept=".csv,.txt" onchange="readCsvFile(this, 'a')"><div id="info-a" style="font-size:12px; color:#475569; margin-top:4px;">Aucun fichier</div></div>
           <div><label><strong>Fichier B</strong></label><input type="file" accept=".csv,.txt" onchange="readCsvFile(this, 'b')"><div id="info-b" style="font-size:12px; color:#475569; margin-top:4px;">Aucun fichier</div></div>
         </div>
       </div>
-      <div class="step">
-        <span class="step-title">Étape 2 : Colonne commune de déduplication</span>
+      <div class="step"><span class="step-title">Étape 2 : Colonne commune de déduplication</span>
         <select id="csv-key-col"><option value="email">email</option></select>
       </div>
       <button class="btn" onclick="runCsvMerge()">Étape 3 : Fusionner mes fichiers</button>
@@ -207,23 +203,15 @@ def _render_ui_html(mode: str = "ai") -> str:
 
     <div id="apps-fact" class="panel">
       <h2 style="margin-top:0;">Vérificateur de Devis & Factures</h2>
-      <div class="step">
-        <span class="step-title">Étape 1 : Vos Contrats</span>
-        <table id="tbl-contrats">
-          <thead><tr><th>ID</th><th>Numéro</th><th>Client</th><th>Devise</th><th></th></tr></thead>
-          <tbody>
-            <tr><td><input type="text" value="c1"></td><td><input type="text" value="CTR-2026-01"></td><td><input type="text" value="Dupont SA"></td><td><select><option value="EUR" selected>EUR (€)</option><option value="USD">USD ($)</option></select></td><td><button class="btn-sec" onclick="this.closest('tr').remove()">X</button></td></tr>
-          </tbody>
+      <div class="step"><span class="step-title">Étape 1 : Vos Contrats</span>
+        <table id="tbl-contrats"><thead><tr><th>ID</th><th>Numéro</th><th>Client</th><th>Devise</th><th></th></tr></thead>
+          <tbody><tr><td><input type="text" value="c1"></td><td><input type="text" value="CTR-2026-01"></td><td><input type="text" value="Dupont SA"></td><td><select><option value="EUR" selected>EUR (€)</option><option value="USD">USD ($)</option></select></td><td><button class="btn-sec" onclick="this.closest('tr').remove()">X</button></td></tr></tbody>
         </table>
         <button class="btn-sec" style="margin-top:8px;" onclick="addContratRow()">+ Ajouter un contrat</button>
       </div>
-      <div class="step">
-        <span class="step-title">Étape 2 : Vos Factures</span>
-        <table id="tbl-factures">
-          <thead><tr><th>ID</th><th>Numéro</th><th>ID Contrat</th><th>Client facturé</th><th>Devise</th><th></th></tr></thead>
-          <tbody>
-            <tr><td><input type="text" value="f1"></td><td><input type="text" value="FAC-2026-88"></td><td><input type="text" value="c1"></td><td><input type="text" value="Dupont SA"></td><td><select><option value="EUR" selected>EUR (€)</option><option value="USD">USD ($)</option></select></td><td><button class="btn-sec" onclick="this.closest('tr').remove()">X</button></td></tr>
-          </tbody>
+      <div class="step"><span class="step-title">Étape 2 : Vos Factures</span>
+        <table id="tbl-factures"><thead><tr><th>ID</th><th>Numéro</th><th>ID Contrat</th><th>Client facturé</th><th>Devise</th><th></th></tr></thead>
+          <tbody><tr><td><input type="text" value="f1"></td><td><input type="text" value="FAC-2026-88"></td><td><input type="text" value="c1"></td><td><input type="text" value="Dupont SA"></td><td><select><option value="EUR" selected>EUR (€)</option><option value="USD">USD ($)</option></select></td><td><button class="btn-sec" onclick="this.closest('tr').remove()">X</button></td></tr></tbody>
         </table>
         <button class="btn-sec" style="margin-top:8px;" onclick="addFactureRow()">+ Ajouter une facture</button>
       </div>
@@ -233,10 +221,8 @@ def _render_ui_html(mode: str = "ai") -> str:
 
     <div id="apps-plan" class="panel">
       <h2 style="margin-top:0;">Vérificateur d'Étapes & Planning</h2>
-      <div class="step">
-        <span class="step-title">Vos étapes et dépendances</span>
-        <table id="tbl-plan">
-          <thead><tr><th>Nom de l'étape</th><th>À faire uniquement après...</th><th></th></tr></thead>
+      <div class="step"><span class="step-title">Vos étapes et dépendances</span>
+        <table id="tbl-plan"><thead><tr><th>Nom de l'étape</th><th>À faire uniquement après...</th><th></th></tr></thead>
           <tbody>
             <tr><td><input type="text" value="1. Préparer"></td><td><input type="text" value=""></td><td><button class="btn-sec" onclick="this.closest('tr').remove()">X</button></td></tr>
             <tr><td><input type="text" value="2. Exécuter"></td><td><input type="text" value="1. Préparer"></td><td><button class="btn-sec" onclick="this.closest('tr').remove()">X</button></td></tr>
@@ -252,170 +238,187 @@ def _render_ui_html(mode: str = "ai") -> str:
   <script>
     let csvContentA = "", csvContentB = "";
 
-    function openTab(id, btn) {{
-      const container = btn.closest("div").parentElement;
-      container.querySelectorAll(":scope > .tabs > .tab-btn").forEach(b => b.classList.remove("active"));
-      container.querySelectorAll(":scope > .panel").forEach(p => p.classList.remove("active"));
-      document.getElementById(id).classList.add("active");
+    function openTab(id, btn) {
+      const tabsBar = btn.parentElement;
+      const modeBox = tabsBar.parentElement;
+      Array.from(tabsBar.querySelectorAll(".tab-btn")).forEach(b => b.classList.remove("active"));
+      Array.from(modeBox.children).forEach(el => { if (el.classList && el.classList.contains("panel")) el.classList.remove("active"); });
+      const target = document.getElementById(id);
+      if (target) target.classList.add("active");
       btn.classList.add("active");
-    }}
+    }
 
-    async function runCodeAudit() {{
+    async function runCodeAudit() {
       const box = document.getElementById("arch-out");
-      const res = await fetch("/api/code-audit", {{ method: "POST", body: JSON.stringify({{ pkg: document.getElementById("arch-pkg").value }}) }});
+      const res = await fetch("/api/code-audit", { method: "POST", body: JSON.stringify({ pkg: document.getElementById("arch-pkg").value }) });
       const data = await res.json();
       box.className = data.is_valid ? "ok" : "err";
       box.innerHTML = data.is_valid
-        ? `✅ Architecture saine : <strong>${{data.modules.length}} modules</strong>, <strong>${{data.imports.length}} imports internes</strong>, 0 cycle, 0 violation.`
-        : `❌ Anomalies : ${{[...data.layer_violations, ...data.cycles.map(c => "Cycle: " + c.join(" -> "))].join(" | ")}}`;
-    }}
+        ? `✅ Architecture saine : <strong>${data.modules.length} modules</strong>, <strong>${data.imports.length} imports internes</strong>, 0 cycle, 0 violation.`
+        : `❌ Anomalies : ${[...data.layer_violations, ...data.cycles.map(c => "Cycle: " + c.join(" -> "))].join(" | ")}`;
+    }
 
-    async function runCodePlan() {{
+    async function runCodePlan() {
       const box = document.getElementById("code-plan-out");
       box.className = "step"; box.innerText = "⏳ Validation catégorique du plan de code en cours...";
-      const res = await fetch("/api/code-plan", {{ method: "POST", body: JSON.stringify({{ url: document.getElementById("ai-url").value, model: document.getElementById("ai-model").value, text: document.getElementById("code-spec").value }}) }});
+      const res = await fetch("/api/code-plan", { method: "POST", body: JSON.stringify({ url: document.getElementById("ai-url").value, model: document.getElementById("ai-model").value, text: document.getElementById("code-spec").value }) });
       const data = await res.json();
-      if (!data.ok) {{ box.className = "err"; box.innerText = "❌ " + (data.error || data.error_message); return; }}
-      const rowsHtml = Object.entries(data.tables).map(([k, v]) => `<li><strong>${{k}}</strong> : ${{v.join(", ")}}</li>`).join("");
-      box.className = "ok"; box.innerHTML = `✅ Plan de développement certifié cohérent !<ul>${{rowsHtml}}</ul>`;
-    }}
+      if (!data.ok) { box.className = "err"; box.innerText = "❌ " + (data.error || data.error_message); return; }
+      const rowsHtml = Object.entries(data.tables).map(([k, v]) => `<li><strong>${k}</strong> : ${v.join(", ")}</li>`).join("");
+      box.className = "ok"; box.innerHTML = `✅ Plan de développement certifié cohérent !<ul>${rowsHtml}</ul>`;
+    }
 
-    async function runDiscovery() {{
+    async function runDiscovery() {
       const box = document.getElementById("disc-out");
-      const res = await fetch("/api/discover", {{ method: "POST", body: document.getElementById("disc-json").value }});
+      const res = await fetch("/api/discover", { method: "POST", body: document.getElementById("disc-json").value });
       const data = await res.json();
-      if (!data.ok) {{ box.className = "err"; box.innerText = "❌ " + data.error; return; }}
+      if (!data.ok) { box.className = "err"; box.innerText = "❌ " + data.error; return; }
       box.className = "ok";
-      box.innerHTML = `✅ Esquisse induite (${{data.theory_class}}) !<ul><li><strong>Clés d'unicité :</strong> ${{data.discovered_keys.join(", ") || "aucune"}}</li><li><strong>Patterns :</strong> ${{data.discovered_equations.join(" ; ") || "aucun"}}</li><li><strong>Axiomes :</strong><pre style="font-size:12px;">${{data.logical_axioms.join("\\n")}}</pre></li></ul>`;
-    }}
+      box.innerHTML = `✅ Esquisse induite (${data.theory_class}) !<ul><li><strong>Clés d'unicité :</strong> ${data.discovered_keys.join(", ") || "aucune"}</li><li><strong>Patterns :</strong> ${data.discovered_equations.join(" ; ") || "aucun"}</li><li><strong>Axiomes :</strong><pre style="font-size:12px;">${data.logical_axioms.join("\n")}</pre></li></ul>`;
+    }
 
-    async function runAiExtract() {{
+    async function runAiExtract() {
       const box = document.getElementById("ai-out");
       box.className = "step"; box.innerText = "⏳ Extraction en cours...";
-      const res = await fetch("/api/ai-extract", {{ method: "POST", body: JSON.stringify({{ url: document.getElementById("ai-url").value, model: document.getElementById("ai-model").value, text: document.getElementById("ai-text").value }}) }});
+      const res = await fetch("/api/ai-extract", { method: "POST", body: JSON.stringify({ url: document.getElementById("ai-url").value, model: document.getElementById("ai-model").value, text: document.getElementById("ai-text").value }) });
       const data = await res.json();
-      if (!data.ok) {{ box.className = "err"; box.innerText = "❌ " + (data.error || data.error_message); return; }}
-      const rowsHtml = Object.entries(data.tables).map(([k, v]) => `<li><strong>${{k}}</strong> : ${{v.join(", ") || "(aucun)"}}</li>`).join("");
-      box.className = "ok"; box.innerHTML = `✅ Extraction certifiée !<ul>${{rowsHtml}}</ul>`;
-    }}
+      if (!data.ok) { box.className = "err"; box.innerText = "❌ " + (data.error || data.error_message); return; }
+      const rowsHtml = Object.entries(data.tables).map(([k, v]) => `<li><strong>${k}</strong> : ${v.join(", ") || "(aucun)"}</li>`).join("");
+      box.className = "ok"; box.innerHTML = `✅ Extraction certifiée !<ul>${rowsHtml}</ul>`;
+    }
 
-    async function runPatchworkAlign() {{
+    async function runPatchworkAlign() {
       const box = document.getElementById("pw-out");
-      const res = await fetch("/api/patchwork-align", {{ method: "POST", body: document.getElementById("pw-json").value }});
+      const res = await fetch("/api/patchwork-align", { method: "POST", body: document.getElementById("pw-json").value });
       const data = await res.json();
-      if (!data.ok) {{ box.className = "err"; box.innerText = "❌ " + data.error; return; }}
-      box.className = "ok"; box.innerHTML = `✅ Alignement validé par C-connexion en zigzag !<br>Trame Monde Ouvert — Inconnus : <strong>${{data.unknown.join(", ")}}</strong>`;
-    }}
+      if (!data.ok) { box.className = "err"; box.innerText = "❌ " + data.error; return; }
+      box.className = "ok"; box.innerHTML = `✅ Alignement validé par C-connexion en zigzag !<br>Trame Monde Ouvert — Inconnus : <strong>${data.unknown.join(", ")}</strong>`;
+    }
 
-    async function loadSketchViz() {{
+    async function loadSketchViz() {
       const preset = document.getElementById("viz-preset").value;
       const canvas = document.getElementById("viz-canvas");
-      const res = await fetch("/api/sketch-dot", {{ method: "POST", body: JSON.stringify({{ preset }}) }});
+      const res = await fetch("/api/sketch-dot", { method: "POST", body: JSON.stringify({ preset }) });
       const data = await res.json();
-      document.getElementById("viz-meta").innerHTML = `<strong>Objets :</strong> ${{data.objects.join(", ")}} | <strong>Flèches :</strong> ${{data.num_arrows}} | <strong>Cônes :</strong> ${{data.num_cones}}`;
-      if (window.Viz) {{ const viz = await Viz.instance(); canvas.innerHTML = ""; canvas.appendChild(viz.renderSVGElement(data.dot)); }}
-    }}
+      document.getElementById("viz-meta").innerHTML = `<strong>Objets :</strong> ${data.objects.join(", ")} | <strong>Flèches :</strong> ${data.num_arrows} | <strong>Cônes :</strong> ${data.num_cones}`;
+      if (window.Viz) { const viz = await Viz.instance(); canvas.innerHTML = ""; canvas.appendChild(viz.renderSVGElement(data.dot)); }
+    }
 
-    async function runGroupIso() {{
+    async function runGroupIso() {
       const box = document.getElementById("iso-out");
-      const res = await fetch("/api/math-iso", {{ method: "POST", body: JSON.stringify({{ g1: document.getElementById("iso-g1").value, g2: document.getElementById("iso-g2").value }}) }});
+      const res = await fetch("/api/math-iso", { method: "POST", body: JSON.stringify({ g1: document.getElementById("iso-g1").value, g2: document.getElementById("iso-g2").value }) });
       const data = await res.json();
       box.className = data.isomorphic ? "ok" : "err";
-      box.innerHTML = data.isomorphic ? `✅ Groupes ISOMORPHES ! Bijection : <code>${{JSON.stringify(data.bijection)}}</code>` : "❌ NON-ISOMORPHES.";
-    }}
+      box.innerHTML = data.isomorphic ? `✅ Groupes ISOMORPHES ! Bijection : <code>${JSON.stringify(data.bijection)}</code>` : "❌ NON-ISOMORPHES.";
+    }
 
-    async function runMathLogic() {{
+    async function runMathLogic() {
       const box = document.getElementById("logic-out");
-      const res = await fetch("/api/math-logic", {{ method: "POST", body: JSON.stringify({{ kind: document.getElementById("logic-preset").value }}) }});
+      const res = await fetch("/api/math-logic", { method: "POST", body: JSON.stringify({ kind: document.getElementById("logic-preset").value }) });
       const data = await res.json();
       box.className = "ok";
-      box.innerHTML = `✅ Classification Molinier : <strong>${{data.theory_class}}</strong><br>Tenseurs Lair sur G2 : creux=${{data.tensor_sq}}, plein=${{data.tensor_full}}, cartésien=${{data.tensor_cart}} flèches.<pre style="font-size:12px;">${{data.formulas.join("\\n")}}</pre>`;
-    }}
+      box.innerHTML = `✅ Classification Molinier : <strong>${data.theory_class}</strong><br>Tenseurs Lair sur G2 : creux=${data.tensor_sq}, plein=${data.tensor_full}, cartésien=${data.tensor_cart} flèches.<pre style="font-size:12px;">${data.formulas.join("\n")}</pre>`;
+    }
 
-    function updateColumnDropdown() {{
+    function updateColumnDropdown() {
       const sel = document.getElementById("csv-key-col");
       const cols = new Set();
-      [csvContentA, csvContentB].forEach(txt => {{
+      [csvContentA, csvContentB].forEach(txt => {
         if (!txt.trim()) return;
-        const firstLine = txt.trim().split(/\r?\\n/)[0];
+        const firstLine = txt.trim().split(/\r?\n/)[0];
         const sep = (firstLine.split(";").length > firstLine.split(",").length) ? ";" : ",";
-        firstLine.split(sep).forEach(c => {{ const clean = c.replace(/^"|"$/g, "").trim(); if (clean) cols.add(clean); }});
-      }});
-      if (cols.size > 0) sel.innerHTML = Array.from(cols).map(c => `<option value="${{c}}">${{c}}</option>`).join("");
-    }}
+        firstLine.split(sep).forEach(c => { const clean = c.replace(/^"|"$/g, "").trim(); if (clean) cols.add(clean); });
+      });
+      if (cols.size > 0) sel.innerHTML = Array.from(cols).map(c => `<option value="${c}">${c}</option>`).join("");
+    }
 
-    function readCsvFile(input, which) {{
+    function readCsvFile(input, which) {
       const file = input.files[0]; if (!file) return;
       const reader = new FileReader();
-      reader.onload = e => {{
-        if (which === "a") {{ csvContentA = e.target.result; document.getElementById("info-a").innerText = "✅ " + file.name; }}
-        else {{ csvContentB = e.target.result; document.getElementById("info-b").innerText = "✅ " + file.name; }}
+      reader.onload = e => {
+        if (which === "a") { csvContentA = e.target.result; document.getElementById("info-a").innerText = "✅ " + file.name; }
+        else { csvContentB = e.target.result; document.getElementById("info-b").innerText = "✅ " + file.name; }
         updateColumnDropdown();
-      }};
+      };
       reader.readAsText(file, "UTF-8");
-    }}
+    }
 
-    function loadCsvDemo() {{
-      csvContentA = "email;nom;telephone\\nalice@exemple.fr;Alice Martin;06 11 22 33 44\\nbob@exemple.fr;Bob Durand;06 55 66 77 88";
-      csvContentB = "email;ville;statut\\nalice@exemple.fr;Paris;Client VIP\\ncharlie@exemple.fr;Lyon;Nouveau";
+    function loadCsvDemo() {
+      csvContentA = "email;nom;telephone\nalice@exemple.fr;Alice Martin;06 11 22 33 44\nbob@exemple.fr;Bob Durand;06 55 66 77 88";
+      csvContentB = "email;ville;statut\nalice@exemple.fr;Paris;Client VIP\ncharlie@exemple.fr;Lyon;Nouveau";
       document.getElementById("info-a").innerText = "✅ Exemple Liste A chargé";
       document.getElementById("info-b").innerText = "✅ Exemple Liste B chargé";
       updateColumnDropdown();
-    }}
+    }
 
-    async function runCsvMerge() {{
+    async function runCsvMerge() {
       const box = document.getElementById("csv-result");
-      const res = await fetch("/api/merge-csv", {{ method: "POST", body: JSON.stringify({{ texte_a: csvContentA, texte_b: csvContentB, colonne_cle: document.getElementById("csv-key-col").value }}) }});
+      const res = await fetch("/api/merge-csv", { method: "POST", body: JSON.stringify({ texte_a: csvContentA, texte_b: csvContentB, colonne_cle: document.getElementById("csv-key-col").value }) });
       const data = await res.json();
-      if (!data.ok) {{ box.innerHTML = `<div class="err">❌ ${{data.error}}</div>`; return; }}
-      const ths = data.headers.map(h => `<th>${{h}}</th>`).join("");
-      const trs = data.rows.map(r => `<tr>${{data.headers.map(h => `<td>${{r[h] || ""}}</td>`).join("")}}</tr>`).join("");
-      const dlUrl = URL.createObjectURL(new Blob([data.csv_text], {{ type: "text/csv;charset=utf-8;" }}));
-      box.innerHTML = `<div class="ok">✅ ${{data.lignes_unifiees}} ligne(s) unifiées ! <a class="btn-green" href="${{dlUrl}}" download="fichier_unifie.csv">Télécharger (.csv)</a></div><table><thead><tr>${{ths}}</tr></thead><tbody>${{trs}}</tbody></table>`;
-    }}
+      if (!data.ok) { box.innerHTML = `<div class="err">❌ ${data.error}</div>`; return; }
+      const ths = data.headers.map(h => `<th>${h}</th>`).join("");
+      const trs = data.rows.map(r => `<tr>${data.headers.map(h => `<td>${r[h] || ""}</td>`).join("")}</tr>`).join("");
+      const dlUrl = URL.createObjectURL(new Blob([data.csv_text], { type: "text/csv;charset=utf-8;" }));
+      box.innerHTML = `<div class="ok">✅ ${data.lignes_unifiees} ligne(s) unifiées ! <a class="btn-green" href="${dlUrl}" download="fichier_unifie.csv">Télécharger (.csv)</a></div><table><thead><tr>${ths}</tr></thead><tbody>${trs}</tbody></table>`;
+    }
 
-    function addContratRow() {{
+    function addContratRow() {
       const n = document.querySelectorAll("#tbl-contrats tbody tr").length + 1;
       const tr = document.createElement("tr");
-      tr.innerHTML = `<td><input type="text" value="c${{n}}"></td><td><input type="text" value="CTR-0${{n}}"></td><td><input type="text" value="Client ${{n}}"></td><td><select><option value="EUR">EUR</option><option value="USD">USD</option></select></td><td><button class="btn-sec" onclick="this.closest('tr').remove()">X</button></td>`;
+      tr.innerHTML = `<td><input type="text" value="c${n}"></td><td><input type="text" value="CTR-0${n}"></td><td><input type="text" value="Client ${n}"></td><td><select><option value="EUR">EUR</option><option value="USD">USD</option></select></td><td><button class="btn-sec" onclick="this.closest('tr').remove()">X</button></td>`;
       document.querySelector("#tbl-contrats tbody").appendChild(tr);
-    }}
+    }
 
-    function addFactureRow() {{
+    function addFactureRow() {
       const n = document.querySelectorAll("#tbl-factures tbody tr").length + 1;
       const tr = document.createElement("tr");
-      tr.innerHTML = `<td><input type="text" value="f${{n}}"></td><td><input type="text" value="FAC-8${{n}}"></td><td><input type="text" value="c1"></td><td><input type="text" value="Dupont SA"></td><td><select><option value="EUR">EUR</option><option value="USD">USD</option></select></td><td><button class="btn-sec" onclick="this.closest('tr').remove()">X</button></td>`;
+      tr.innerHTML = `<td><input type="text" value="f${n}"></td><td><input type="text" value="FAC-8${n}"></td><td><input type="text" value="c1"></td><td><input type="text" value="Dupont SA"></td><td><select><option value="EUR">EUR</option><option value="USD">USD</option></select></td><td><button class="btn-sec" onclick="this.closest('tr').remove()">X</button></td>`;
       document.querySelector("#tbl-factures tbody").appendChild(tr);
-    }}
+    }
 
-    function addPlanRow() {{
+    function addPlanRow() {
       const n = document.querySelectorAll("#tbl-plan tbody tr").length + 1;
       const tr = document.createElement("tr");
-      tr.innerHTML = `<td><input type="text" value="${{n}}. Étape"></td><td><input type="text" value=""></td><td><button class="btn-sec" onclick="this.closest('tr').remove()">X</button></td>`;
+      tr.innerHTML = `<td><input type="text" value="${n}. Étape"></td><td><input type="text" value=""></td><td><button class="btn-sec" onclick="this.closest('tr').remove()">X</button></td>`;
       document.querySelector("#tbl-plan tbody").appendChild(tr);
-    }}
+    }
 
-    async function runAuditForm() {{
-      const contrats = Array.from(document.querySelectorAll("#tbl-contrats tbody tr")).map(tr => {{ const i = tr.querySelectorAll("input, select"); return {{ id: i[0].value, num: i[1].value, client: i[2].value, devise: i[3].value }}; }});
-      const factures = Array.from(document.querySelectorAll("#tbl-factures tbody tr")).map(tr => {{ const i = tr.querySelectorAll("input, select"); return {{ id: i[0].value, num: i[1].value, contrat_id: i[2].value, client: i[3].value, devise: i[4].value }}; }});
-      const res = await fetch("/api/audit", {{ method: "POST", body: JSON.stringify({{ contrats, factures }}) }});
+    async function runAuditForm() {
+      const contrats = Array.from(document.querySelectorAll("#tbl-contrats tbody tr")).map(tr => { const i = tr.querySelectorAll("input, select"); return { id: i[0].value, num: i[1].value, client: i[2].value, devise: i[3].value }; });
+      const factures = Array.from(document.querySelectorAll("#tbl-factures tbody tr")).map(tr => { const i = tr.querySelectorAll("input, select"); return { id: i[0].value, num: i[1].value, contrat_id: i[2].value, client: i[3].value, devise: i[4].value }; });
+      const res = await fetch("/api/audit", { method: "POST", body: JSON.stringify({ contrats, factures }) });
       const data = await res.json();
       const box = document.getElementById("audit-out"); box.className = data.ok ? "ok" : "err";
       box.innerText = data.ok ? "✅ " + data.resume : "❌ " + data.erreurs.join(" | ");
-    }}
+    }
 
-    async function runPlanForm() {{
-      const taches = Array.from(document.querySelectorAll("#tbl-plan tbody tr")).map(tr => {{ const i = tr.querySelectorAll("input"); return {{ id: i[0].value, apres: i[1].value }}; }});
-      const res = await fetch("/api/plan", {{ method: "POST", body: JSON.stringify(taches) }});
+    async function runPlanForm() {
+      const taches = Array.from(document.querySelectorAll("#tbl-plan tbody tr")).map(tr => { const i = tr.querySelectorAll("input"); return { id: i[0].value, apres: i[1].value }; });
+      const res = await fetch("/api/plan", { method: "POST", body: JSON.stringify(taches) });
       const data = await res.json();
       const box = document.getElementById("plan-out"); box.className = data.ok ? "ok" : "err";
       box.innerText = data.ok ? "✅ " + data.resume : "❌ " + data.erreurs.join(" | ");
-    }}
-
+    }
   </script>
 </body>
 </html>"""
 
+
+def _render_ui_html(mode: str = "ai") -> str:
+    local_v1 = "http://" + "127.0.0.1" + ":" + "8080" + "/v1"
+    viz_cdn = "https://" + "cdn.jsdelivr.net" + "/npm/@viz-js/viz@3.4.0/lib/viz-standalone.js"
+    return (
+        HTML_TEMPLATE
+        .replace("__VIZ_CDN__", viz_cdn)
+        .replace("__LOCAL_V1__", local_v1)
+        .replace("__MODE_LABEL__", mode.upper())
+        .replace("__ACT_AI__", "active" if mode == "ai" else "")
+        .replace("__ACT_MATH__", "active" if mode == "math" else "")
+        .replace("__ACT_APPS__", "active" if mode == "apps" else "")
+        .replace("__DISP_AI__", "block" if mode == "ai" else "none")
+        .replace("__DISP_MATH__", "block" if mode == "math" else "none")
+        .replace("__DISP_APPS__", "block" if mode == "apps" else "none")
+    )
 
 def _build_preset_group(name: str):
     sk, sym = StandardSketches.group()
@@ -433,11 +436,7 @@ class _AppHandler(BaseHTTPRequestHandler):
         pass
 
     def do_GET(self) -> None:
-        mode = "ai"
-        if "mode=math" in self.path:
-            mode = "math"
-        elif "mode=apps" in self.path:
-            mode = "apps"
+        mode = "math" if "mode=math" in self.path else ("apps" if "mode=apps" in self.path else "ai")
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.end_headers()
@@ -468,7 +467,7 @@ class _AppHandler(BaseHTTPRequestHandler):
             elif self.path == "/api/ai-extract":
                 axioms = [ForAll("inv", "Invoice", And((EqPath(("invoice_contract", "contract_currency"), ("invoice_currency",)), UniqueKey("Invoice", ("invoice_currency",)))))]
                 schema, ext_sk = syntaxize_theory(entities=["Contract", "Invoice"], types={"Currency": ("EUR", "USD")}, arrows=[("contract_currency", "Contract", "Currency"), ("invoice_contract", "Invoice", "Contract"), ("invoice_currency", "Invoice", "Currency")], axioms=axioms, max_depth=2)
-                llm_fn = make_openai_compat_backend(base_url=body.get("url", "http://" + "127.0.0.1" + ":" + "8080" + "/v1"), model=body.get("model", "qwen2.5-coder-3b-instruct"))
+                llm_fn = make_openai_compat_backend(base_url=body.get("url", "http://" + "127.0.0.1" + ":" + "8080" + "/v1"), model=body.get("model", "qwen2.5-coder-1.5b-instruct"))
                 rep = CertifiedKnowledgeExtractor(schema, ext_sk).extract_from_text(body.get("text", ""), llm_fn, max_retries=3)
                 if rep.is_valid and rep.model is not None:
                     out = json.dumps({"ok": True, "tables": {str(o.value): list(e) for o, e in rep.model.sets.items()}}, ensure_ascii=False).encode("utf-8")
