@@ -24,13 +24,13 @@
 pip install --no-build-isolation -e .
 ```
 
-### Exécuter la suite complète de tests unitaires (22 tests)
+### Exécuter la suite complète de tests unitaires (30 tests)
 
 ```bash
 pytest -v
 ```
 
-### Lancer la démonstration complète (9 chapitres)
+### Lancer la démonstration complète (10 chapitres)
 
 ```bash
 python demo.py
@@ -70,16 +70,23 @@ python examples/ai_neuro_symbolic_agent.py --backend browser
 * **Standards & Protocoles de Patchworks (`patchworks.py`)** : `TransformationStandard` et `ComparisonProtocol` (*Diagrammes* 29).
 * **Classification de théories (`logic.py`)** : Détection automatique des théories équationnelles, substantiellement algébriques, existentielles ou géométriques (`classify_theory`, Molinier Chap. 2.5).
 
-## Interface Web Grand Public (Zéro Code)
+## Découverte de Patterns & Raisonnement IA (`ai_discovery.py`)
 
-Lancez l'assistant graphique interactif directement dans votre navigateur :
+* **Induction d'esquisses (`discover_sketch_from_data`)** : Découverte automatique des clés d'unicité, des dépendances fonctionnelles cachées (équations de chemins) et des axiomes logiques à partir d'échantillons de données brutes.
+* **Alignement souple d'agents (`align_agents_via_patchwork`)** : Réconciliation de vocabulaires hétérogènes entre agents IA via un Patchwork et une C-connexion en zigzag.
+* **Raisonnement Monde Ouvert (`TrameOpenWorldReasoner`)** : Déduction non-booléenne sans tiers exclu isolant les faits inconnus via les trames de C. Lair.
+
+## Interface Web Spécialisée (`--mode ai | math | apps`)
+
+Lancez l'interface graphique adaptée à votre usage :
 
 ```bash
-python -m isi_sketch ui
-```
+# 1. Workbench IA Neuro-Symbolique (Découverte de patterns, LLM Anti-Hallucination, Patchworks & Trames)
+python -m isi_sketch ui --mode ai
 
-Cet assistant permet à tout utilisateur non averti de :
-1. **Fusionner et dédupliquer deux fichiers Excel / CSV** (virgule ou point-virgule) avec aperçu et téléchargement direct.
-2. **Auditer ses devis et factures** (détection des doublons et incohérences client/devise).
-3. **Vérifier un planning d'étapes** (détection des dépendances manquantes ou boucles bloquantes).
-4. **Piloter l'Assistant IA Anti-Hallucination** connecté directement au serveur local `llama-server` / Ollama (`http://127.0.0`) pour extraire et certifier des données depuis un texte libre.
+# 2. Laboratoire Mathématique (Explorateur SVG, Isomorphismes de groupes finis, Compilateur Logique & Tenseurs)
+python -m isi_sketch ui --mode math
+
+# 3. Assistants Pratiques Grand Public (Fusion CSV/Excel, Audit Devis/Factures, Vérificateur de Planning)
+python -m isi_sketch ui --mode apps
+```

@@ -5,9 +5,11 @@ import webbrowser
 
 from .ai_discovery import TrameOpenWorldReasoner, align_agents_via_patchwork, discover_sketch_from_data
 from .apps import auditer_factures, fusionner_textes_csv, verifier_planning
-from .library import StandardSketches
+from .core import Arrow, CompositiveGraph, Object, identity
+from .library import StandardSketches, build_finite_group_model, find_isomorphism
 from .llm_agent import CertifiedKnowledgeExtractor, make_openai_compat_backend
-from .logic import And, EqPath, ForAll, UniqueKey, syntaxize_theory
+from .logic import And, EqPath, ForAll, SurjectiveCover, UniqueKey, classify_theory, semantize_sketch, syntaxize_theory
+from .tensor import tensor_cartesian, tensor_full, tensor_square
 
 def _render_ui_html(mode: str = "ai") -> str:
     local_v1 = "http://" + "127.0.0.1" + ":" + "8080" + "/v1"
@@ -19,7 +21,7 @@ def _render_ui_html(mode: str = "ai") -> str:
   <meta charset="utf-8">
   <title>isi_sketch — Workbench ({mode.upper()})</title>
   <style>
-    body {{ font-family: system-ui, -apple-system, sans-serif; max-width: 1020px; margin: 24px auto; padding: 0 18px; background: #f1f5f9; color: #1e293b; }}
+    body {{ font-family: system-ui, -apple-system, sans-serif; max-width: 1040px; margin: 24px auto; padding: 0 18px; background: #f1f5f9; color: #1e293b; }}
     header {{ background: linear-gradient(135deg, #0f172a, #1e40af); color: white; padding: 20px 26px; border-radius: 14px; margin-bottom: 18px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; }}
     header h1 {{ margin: 0 0 4px 0; font-size: 22px; }}
     header p {{ margin: 0; opacity: 0.9; font-size: 14px; }}
@@ -33,10 +35,16 @@ def _render_ui_html(mode: str = "ai") -> str:
     .step {{ background: #f8fafc; border-left: 4px solid #3b82f6; padding: 14px 16px; border-radius: 8px; margin-bottom: 16px; }}
     .step-title {{ font-weight: 700; color: #1e40af; margin-bottom: 6px; display: block; }}
     .grid2 {{ display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }}
-    input[type="text"], select, textarea {{ width: 100%; padding: 9px 10px; border: 1px solid #94a3b8; border-radius: 8px; font-size: 13px; box-sizing: border-box; background: white; }}
-    textarea {{ font-family: monospace; height: 115px; }}
+    input[type="text"], select, textarea, input[type="file"] {{ width: 100%; padding: 8px 10px; border: 1px solid #94a3b8; border-radius: 8px; font-size: 13px; box-sizing: border-box; background: white; }}
+    textarea {{ font-family: monospace; height: 110px; }}
     .btn {{ background: #2563eb; color: white; border: none; padding: 11px 20px; border-radius: 8px; font-weight: 600; cursor: pointer; font-size: 14px; }}
     .btn:hover {{ background: #1d4ed8; }}
+    .btn-sec {{ background: #e2e8f0; color: #1e293b; border: none; padding: 8px 14px; border-radius: 8px; font-weight: 600; cursor: pointer; font-size: 13px; }}
+    .btn-sec:hover {{ background: #cbd5e1; }}
+    .btn-green {{ background: #16a34a; color: white; border: none; padding: 10px 18px; border-radius: 8px; font-weight: 600; cursor: pointer; font-size: 14px; text-decoration: none; display: inline-block; }}
+    table {{ width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 14px; }}
+    th, td {{ border: 1px solid #cbd5e1; padding: 8px; text-align: left; }}
+    th {{ background: #f1f5f9; }}
     .ok {{ background: #dcfce7; border: 1px solid #86efac; color: #166534; padding: 14px; border-radius: 10px; margin-top: 16px; font-weight: 600; }}
     .err {{ background: #fee2e2; border: 1px solid #fca5a5; color: #991b1b; padding: 14px; border-radius: 10px; margin-top: 16px; font-weight: 600; }}
   </style>
@@ -55,7 +63,7 @@ def _render_ui_html(mode: str = "ai") -> str:
     </nav>
   </header>
 
-  <!-- ==================== MODE IA NEURO-SYMBOLIQUE ==================== -->
+  <!-- ==================== MODE 1 : IA NEURO-SYMBOLIQUE ==================== -->
   <div style="display:{'block' if mode == 'ai' else 'none'}">
     <div class="tabs">
       <button class="tab-btn active" onclick="openTab('ai-discover', this)">1. Découverte de Patterns & Induction d'Esquisse</button>
@@ -65,9 +73,8 @@ def _render_ui_html(mode: str = "ai") -> str:
 
     <div id="ai-discover" class="panel active">
       <h2 style="margin-top:0;">Découverte automatique de Patterns à partir de données brutes</h2>
-      <p style="color:#475569; font-size:14px;">Fournissez un échantillon de données brutes (JSON). L'algorithme découvre automatiquement les clés d'unicité, les dépendances fonctionnelles cachées (équations de chemins) et génère les axiomes logiques du premier ordre correspondants.</p>
       <div class="step">
-        <span class="step-title">Données brutes à analyser (ex: commandes avec ville et pays liés)</span>
+        <span class="step-title">Données brutes à analyser (JSON)</span>
         <textarea id="disc-json">[
   {{"id": "cmd1", "ref": "R-100", "ville": "Paris", "pays": "France"}},
   {{"id": "cmd2", "ref": "R-101", "ville": "Lyon", "pays": "France"}},
@@ -84,7 +91,7 @@ def _render_ui_html(mode: str = "ai") -> str:
         <span class="step-title">Serveur LLM (llama-server Vulkan local ou Ollama)</span>
         <div class="grid2">
           <div><label><strong>URL API</strong></label><input type="text" id="ai-url" value="{local_v1}"></div>
-          <div><label><strong>Modèle</strong></label><input type="text" id="ai-model" value="qwen2.5-coder-3b-instruct"></div>
+          <div><label><strong>Nom du modèle</strong></label><input type="text" id="ai-model" value="qwen2.5-coder-3b-instruct"></div>
         </div>
       </div>
       <div class="step">
@@ -97,7 +104,6 @@ def _render_ui_html(mode: str = "ai") -> str:
 
     <div id="ai-patchwork" class="panel">
       <h2 style="margin-top:0;">Alignement Souple d'Agents (Patchworks) & Raisonnement Trames (Monde Ouvert)</h2>
-      <p style="color:#475569; font-size:14px;">Teste la C-connexion en zigzag entre deux agents utilisant des étiquettes différentes, et calcule les faits inconnus sans tiers exclu via les trames de C. Lair.</p>
       <div class="step">
         <span class="step-title">Configuration de l'alignement sémantique (Agent 1 vs Agent 2)</span>
         <textarea id="pw-json">{{
@@ -112,8 +118,14 @@ def _render_ui_html(mode: str = "ai") -> str:
     </div>
   </div>
 
-  <!-- ==================== MODE LABO MATHÉMATIQUE ==================== -->
+  <!-- ==================== MODE 2 : LABO MATHÉMATIQUE ==================== -->
   <div style="display:{'block' if mode == 'math' else 'none'}">
+    <div class="tabs">
+      <button class="tab-btn active" onclick="openTab('math-viz', this)">1. Explorateur Graphique SVG</button>
+      <button class="tab-btn" onclick="openTab('math-iso', this)">2. Isomorphismes de Groupes Finis</button>
+      <button class="tab-btn" onclick="openTab('math-logic', this)">3. Compilateur Logique 1er Ordre & Tenseurs</button>
+    </div>
+
     <div id="math-viz" class="panel active">
       <h2 style="margin-top:0;">Explorateur Graphique des Esquisses Standard</h2>
       <div class="step">
@@ -130,25 +142,96 @@ def _render_ui_html(mode: str = "ai") -> str:
       <div id="viz-meta" style="font-size:13px; color:#334155; margin-bottom:10px;"></div>
       <div id="viz-canvas" style="background:#f8fafc; border:1px solid #cbd5e1; border-radius:10px; padding:16px; overflow:auto; min-height:260px; text-align:center;"></div>
     </div>
-  </div>
 
-  <!-- ==================== MODE OUTILS PRATIQUES ==================== -->
+    <div id="math-iso" class="panel">
+      <h2 style="margin-top:0;">Détecteur d'Isomorphismes Algébriques (find_isomorphism)</h2>
+      <p style="color:#475569; font-size:14px;">Compare deux modèles finis de l'esquisse de Groupe par invariants spectraux d'endomorphismes.</p>
+      <div class="step">
+        <div class="grid2">
+          <div>
+            <label><strong>Groupe 1</strong></label>
+            <select id="iso-g1">
+              <option value="z4_add">(Z/4Z, +) — Cyclique additif d'ordre 4</option>
+              <option value="z4_mul">((Z/5Z)*, x) — Multiplicatif modulo 5</option>
+              <option value="v4">V4 — Groupe de Klein (Z/2Z x Z/2Z)</option>
+            </select>
+          </div>
+          <div>
+  <!-- ==================== MODE 3 : OUTILS PRATIQUES ==================== -->
   <div style="display:{'block' if mode == 'apps' else 'none'}">
+    <div class="tabs">
+      <button class="tab-btn active" onclick="openTab('apps-csv', this)">1. Fusionner deux fichiers CSV / Excel</button>
+      <button class="tab-btn" onclick="openTab('apps-fact', this)">2. Vérifier mes Devis & Factures</button>
+      <button class="tab-btn" onclick="openTab('apps-plan', this)">3. Vérifier mon Planning</button>
+    </div>
+
     <div id="apps-csv" class="panel active">
-      <h2 style="margin-top:0;">Fusionner et dédupliquer deux fichiers CSV</h2>
-      <div class="grid2">
-        <div class="step"><span class="step-title">CSV Source A</span><textarea id="csv-a">email;nom;tel
-alice@test.fr;Alice;0601020304</textarea></div>
-        <div class="step"><span class="step-title">CSV Source B</span><textarea id="csv-b">email;ville
-alice@test.fr;Paris
-bob@test.fr;Lyon</textarea></div>
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+        <h2 style="margin:0;">Fusionner et dédupliquer deux fichiers</h2>
+        <button class="btn-sec" onclick="loadCsvDemo()">Charger un exemple prêt à tester</button>
       </div>
-      <button class="btn" onclick="runCsvSimple()">Fusionner sur la colonne email</button>
-      <div id="csv-out"></div>
+      <div class="step">
+        <span class="step-title">Étape 1 : Choisissez vos deux fichiers (.csv)</span>
+        <div class="grid2">
+          <div><label><strong>Fichier A</strong></label><input type="file" accept=".csv,.txt" onchange="readCsvFile(this, 'a')"><div id="info-a" style="font-size:12px; color:#475569; margin-top:4px;">Aucun fichier</div></div>
+          <div><label><strong>Fichier B</strong></label><input type="file" accept=".csv,.txt" onchange="readCsvFile(this, 'b')"><div id="info-b" style="font-size:12px; color:#475569; margin-top:4px;">Aucun fichier</div></div>
+        </div>
+      </div>
+      <div class="step">
+        <span class="step-title">Étape 2 : Colonne commune de déduplication</span>
+        <select id="csv-key-col"><option value="email">email</option></select>
+      </div>
+      <button class="btn" onclick="runCsvMerge()">Étape 3 : Fusionner mes fichiers</button>
+      <div id="csv-result"></div>
+    </div>
+
+    <div id="apps-fact" class="panel">
+      <h2 style="margin-top:0;">Vérificateur de Devis & Factures</h2>
+      <div class="step">
+        <span class="step-title">Étape 1 : Vos Contrats</span>
+        <table id="tbl-contrats">
+          <thead><tr><th>ID</th><th>Numéro</th><th>Client</th><th>Devise</th><th></th></tr></thead>
+          <tbody>
+            <tr><td><input type="text" value="c1"></td><td><input type="text" value="CTR-2026-01"></td><td><input type="text" value="Dupont SA"></td><td><select><option value="EUR" selected>EUR (€)</option><option value="USD">USD ($)</option></select></td><td><button class="btn-sec" onclick="this.closest('tr').remove()">X</button></td></tr>
+          </tbody>
+        </table>
+        <button class="btn-sec" style="margin-top:8px;" onclick="addContratRow()">+ Ajouter un contrat</button>
+      </div>
+      <div class="step">
+        <span class="step-title">Étape 2 : Vos Factures</span>
+        <table id="tbl-factures">
+          <thead><tr><th>ID</th><th>Numéro</th><th>ID Contrat</th><th>Client facturé</th><th>Devise</th><th></th></tr></thead>
+          <tbody>
+            <tr><td><input type="text" value="f1"></td><td><input type="text" value="FAC-2026-88"></td><td><input type="text" value="c1"></td><td><input type="text" value="Dupont SA"></td><td><select><option value="EUR" selected>EUR (€)</option><option value="USD">USD ($)</option></select></td><td><button class="btn-sec" onclick="this.closest('tr').remove()">X</button></td></tr>
+          </tbody>
+        </table>
+        <button class="btn-sec" style="margin-top:8px;" onclick="addFactureRow()">+ Ajouter une facture</button>
+      </div>
+      <button class="btn" onclick="runAuditForm()">Vérifier mon dossier</button>
+      <div id="audit-out"></div>
+    </div>
+
+    <div id="apps-plan" class="panel">
+      <h2 style="margin-top:0;">Vérificateur d'Étapes & Planning</h2>
+      <div class="step">
+        <span class="step-title">Vos étapes et dépendances</span>
+        <table id="tbl-plan">
+          <thead><tr><th>Nom de l'étape</th><th>À faire uniquement après...</th><th></th></tr></thead>
+          <tbody>
+            <tr><td><input type="text" value="1. Préparer"></td><td><input type="text" value=""></td><td><button class="btn-sec" onclick="this.closest('tr').remove()">X</button></td></tr>
+            <tr><td><input type="text" value="2. Exécuter"></td><td><input type="text" value="1. Préparer"></td><td><button class="btn-sec" onclick="this.closest('tr').remove()">X</button></td></tr>
+          </tbody>
+        </table>
+        <button class="btn-sec" style="margin-top:8px;" onclick="addPlanRow()">+ Ajouter une étape</button>
+      </div>
+      <button class="btn" onclick="runPlanForm()">Vérifier mon planning</button>
+      <div id="plan-out"></div>
     </div>
   </div>
 
   <script>
+    let csvContentA = "", csvContentB = "";
+
     function openTab(id, btn) {{
       btn.parentElement.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
       btn.parentElement.parentElement.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
@@ -162,25 +245,13 @@ bob@test.fr;Lyon</textarea></div>
       const data = await res.json();
       if (!data.ok) {{ box.className = 'err'; box.innerText = '❌ ' + data.error; return; }}
       box.className = 'ok';
-      box.innerHTML = `✅ Esquisse induite (${{data.theory_class}}) !
-        <ul>
-          <li><strong>Clés d'unicité découvertes :</strong> ${{data.discovered_keys.join(', ') || 'aucune'}}</li>
-          <li><strong>Patterns / Dépendances fonctionnelles :</strong> ${{data.discovered_equations.join(' ; ') || 'aucune'}}</li>
-          <li><strong>Axiomes logiques générés :</strong><pre style="font-size:12px; margin-top:6px;">${{data.logical_axioms.join('\\n')}}</pre></li>
-        </ul>`;
+      box.innerHTML = `✅ Esquisse induite (${{data.theory_class}}) !<ul><li><strong>Clés d'unicité :</strong> ${{data.discovered_keys.join(', ') || 'aucune'}}</li><li><strong>Patterns :</strong> ${{data.discovered_equations.join(' ; ') || 'aucun'}}</li><li><strong>Axiomes :</strong><pre style="font-size:12px;">${{data.logical_axioms.join('\\n')}}</pre></li></ul>`;
     }}
 
     async function runAiExtract() {{
       const box = document.getElementById('ai-out');
-      box.className = 'step'; box.innerText = '⏳ Extraction et vérification en cours...';
-      const res = await fetch('/api/ai-extract', {{
-        method: 'POST',
-        body: JSON.stringify({{
-          url: document.getElementById('ai-url').value,
-          model: document.getElementById('ai-model').value,
-          text: document.getElementById('ai-text').value
-        }})
-      }});
+      box.className = 'step'; box.innerText = '⏳ Extraction en cours...';
+      const res = await fetch('/api/ai-extract', {{ method: 'POST', body: JSON.stringify({{ url: document.getElementById('ai-url').value, model: document.getElementById('ai-model').value, text: document.getElementById('ai-text').value }}) }});
       const data = await res.json();
       if (!data.ok) {{ box.className = 'err'; box.innerText = '❌ ' + (data.error || data.error_message); return; }}
       const rowsHtml = Object.entries(data.tables).map(([k, v]) => `<li><strong>${{k}}</strong> : ${{v.join(', ') || '(aucun)'}}</li>`).join('');
@@ -192,8 +263,7 @@ bob@test.fr;Lyon</textarea></div>
       const res = await fetch('/api/patchwork-align', {{ method: 'POST', body: document.getElementById('pw-json').value }});
       const data = await res.json();
       if (!data.ok) {{ box.className = 'err'; box.innerText = '❌ ' + data.error; return; }}
-      box.className = 'ok';
-      box.innerHTML = `✅ Alignement validé par C-connexion en zigzag (Patchwork de degré 1) !<br>Raisonnement Trame Monde Ouvert — Éléments encore inconnus (sans tiers exclu) : <strong>${{data.unknown.join(', ')}}</strong>`;
+      box.className = 'ok'; box.innerHTML = `✅ Alignement validé par C-connexion en zigzag !<br>Trame Monde Ouvert — Inconnus : <strong>${{data.unknown.join(', ')}}</strong>`;
     }}
 
     async function loadSketchViz() {{
@@ -205,19 +275,116 @@ bob@test.fr;Lyon</textarea></div>
       if (window.Viz) {{ const viz = await Viz.instance(); canvas.innerHTML = ''; canvas.appendChild(viz.renderSVGElement(data.dot)); }}
     }}
 
-    async function runCsvSimple() {{
-      const box = document.getElementById('csv-out');
-      const res = await fetch('/api/merge-csv', {{
-        method: 'POST',
-        body: JSON.stringify({{ texte_a: document.getElementById('csv-a').value, texte_b: document.getElementById('csv-b').value, colonne_cle: 'email' }})
-      }});
+    async function runGroupIso() {{
+      const box = document.getElementById('iso-out');
+      const res = await fetch('/api/math-iso', {{ method: 'POST', body: JSON.stringify({{ g1: document.getElementById('iso-g1').value, g2: document.getElementById('iso-g2').value }}) }});
       const data = await res.json();
-      if (!data.ok) {{ box.className = 'err'; box.innerText = '❌ ' + data.error; return; }}
-      box.className = 'ok'; box.innerHTML = `✅ ${{data.lignes_unifiees}} ligne(s) unifiées :<pre>${{data.csv_text}}</pre>`;
+      box.className = data.isomorphic ? 'ok' : 'err';
+      box.innerHTML = data.isomorphic ? `✅ Groupes ISOMORPHES ! Bijection trouvée : <code>${{JSON.stringify(data.bijection)}}</code>` : `❌ NON-ISOMORPHES (invariants d'endomorphismes incompatibles).`;
+    }}
+
+    async function runMathLogic() {{
+      const box = document.getElementById('logic-out');
+      const res = await fetch('/api/math-logic', {{ method: 'POST', body: JSON.stringify({{ kind: document.getElementById('logic-preset').value }}) }});
+      const data = await res.json();
+      box.className = 'ok';
+      box.innerHTML = `✅ Classification Molinier : <strong>${{data.theory_class}}</strong><br>Produits tensoriels de Lair sur G2 : creux=${{data.tensor_sq}}, plein=${{data.tensor_full}}, cartésien=${{data.tensor_cart}} flèches.<pre style="font-size:12px;">${{data.formulas.join('\\n')}}</pre>`;
+    }}
+
+    function updateColumnDropdown() {{
+      const sel = document.getElementById('csv-key-col');
+      const cols = new Set();
+      [csvContentA, csvContentB].forEach(txt => {{
+        if (!txt.trim()) return;
+        const firstLine = txt.trim().split(/\\r?\\n/)[0];
+        const sep = (firstLine.split(';').length > firstLine.split(',').length) ? ';' : ',';
+        firstLine.split(sep).forEach(c => {{ const clean = c.replace(/^"|"$/g, '').trim(); if (clean) cols.add(clean); }});
+      }});
+      if (cols.size > 0) sel.innerHTML = Array.from(cols).map(c => `<option value="${{c}}">${{c}}</option>`).join('');
+    }}
+
+    function readCsvFile(input, which) {{
+      const file = input.files[0]; if (!file) return;
+      const reader = new FileReader();
+      reader.onload = e => {{
+        if (which === 'a') {{ csvContentA = e.target.result; document.getElementById('info-a').innerText = "✅ " + file.name; }}
+        else {{ csvContentB = e.target.result; document.getElementById('info-b').innerText = "✅ " + file.name; }}
+        updateColumnDropdown();
+      }};
+      reader.readAsText(file, 'UTF-8');
+    }}
+
+    function loadCsvDemo() {{
+      csvContentA = "email;nom;telephone\nalice@exemple.fr;Alice Martin;06 11 22 33 44\nbob@exemple.fr;Bob Durand;06 55 66 77 88";
+      csvContentB = "email;ville;statut\nalice@exemple.fr;Paris;Client VIP\ncharlie@exemple.fr;Lyon;Nouveau";
+      document.getElementById('info-a').innerText = "✅ Exemple Liste A chargé";
+      document.getElementById('info-b').innerText = "✅ Exemple Liste B chargé";
+      updateColumnDropdown();
+    }}
+
+    async function runCsvMerge() {{
+      const box = document.getElementById('csv-result');
+      const res = await fetch('/api/merge-csv', {{ method: 'POST', body: JSON.stringify({{ texte_a: csvContentA, texte_b: csvContentB, colonne_cle: document.getElementById('csv-key-col').value }}) }});
+      const data = await res.json();
+      if (!data.ok) {{ box.innerHTML = `<div class="err">❌ ${{data.error}}</div>`; return; }}
+      const ths = data.headers.map(h => `<th>${{h}}</th>`).join('');
+      const trs = data.rows.map(r => `<tr>${{data.headers.map(h => `<td>${{r[h] || ''}}</td>`).join('')}}</tr>`).join('');
+      const dlUrl = URL.createObjectURL(new Blob([data.csv_text], {{ type: 'text/csv;charset=utf-8;' }}));
+      box.innerHTML = `<div class="ok">✅ ${{data.lignes_unifiees}} ligne(s) unifiées ! <a class="btn-green" href="${{dlUrl}}" download="fichier_unifie.csv">Télécharger (.csv)</a></div><table><thead><tr>${{ths}}</tr></thead><tbody>${{trs}}</tbody></table>`;
+    }}
+
+    function addContratRow() {{
+      const n = document.querySelectorAll('#tbl-contrats tbody tr').length + 1;
+      const tr = document.createElement('tr');
+      tr.innerHTML = `<td><input type="text" value="c${{n}}"></td><td><input type="text" value="CTR-0${{n}}"></td><td><input type="text" value="Client ${{n}}"></td><td><select><option value="EUR">EUR</option><option value="USD">USD</option></select></td><td><button class="btn-sec" onclick="this.closest('tr').remove()">X</button></td>`;
+      document.querySelector('#tbl-contrats tbody').appendChild(tr);
+    }}
+
+    function addFactureRow() {{
+      const n = document.querySelectorAll('#tbl-factures tbody tr').length + 1;
+      const tr = document.createElement('tr');
+      tr.innerHTML = `<td><input type="text" value="f${{n}}"></td><td><input type="text" value="FAC-8${{n}}"></td><td><input type="text" value="c1"></td><td><input type="text" value="Dupont SA"></td><td><select><option value="EUR">EUR</option><option value="USD">USD</option></select></td><td><button class="btn-sec" onclick="this.closest('tr').remove()">X</button></td>`;
+      document.querySelector('#tbl-factures tbody').appendChild(tr);
+    }}
+
+    function addPlanRow() {{
+      const n = document.querySelectorAll('#tbl-plan tbody tr').length + 1;
+      const tr = document.createElement('tr');
+      tr.innerHTML = `<td><input type="text" value="${{n}}. Étape"></td><td><input type="text" value=""></td><td><button class="btn-sec" onclick="this.closest('tr').remove()">X</button></td>`;
+      document.querySelector('#tbl-plan tbody').appendChild(tr);
+    }}
+
+    async function runAuditForm() {{
+      const contrats = Array.from(document.querySelectorAll('#tbl-contrats tbody tr')).map(tr => {{ const i = tr.querySelectorAll('input, select'); return {{ id: i[0].value, num: i[1].value, client: i[2].value, devise: i[3].value }}; }});
+      const factures = Array.from(document.querySelectorAll('#tbl-factures tbody tr')).map(tr => {{ const i = tr.querySelectorAll('input, select'); return {{ id: i[0].value, num: i[1].value, contrat_id: i[2].value, client: i[3].value, devise: i[4].value }}; }});
+      const res = await fetch('/api/audit', {{ method: 'POST', body: JSON.stringify({{ contrats, factures }}) }});
+      const data = await res.json();
+      const box = document.getElementById('audit-out'); box.className = data.ok ? 'ok' : 'err';
+      box.innerText = data.ok ? '✅ ' + data.resume : '❌ ' + data.erreurs.join(' | ');
+    }}
+
+    async function runPlanForm() {{
+      const taches = Array.from(document.querySelectorAll('#tbl-plan tbody tr')).map(tr => {{ const i = tr.querySelectorAll('input'); return {{ id: i[0].value, apres: i[1].value }}; }});
+      const res = await fetch('/api/plan', {{ method: 'POST', body: JSON.stringify(taches) }});
+      const data = await res.json();
+      const box = document.getElementById('plan-out'); box.className = data.ok ? 'ok' : 'err';
+      box.innerText = data.ok ? '✅ ' + data.resume : '❌ ' + data.erreurs.join(' | ');
     }}
   </script>
 </body>
 </html>"""
+
+
+def _build_preset_group(name: str):
+    sk, sym = StandardSketches.group()
+    if name == "z4_add":
+        return sk, sym, build_finite_group_model(sk, sym, (0, 1, 2, 3), 0, lambda a, b: (a + b) % 4, lambda a: (-a) % 4)
+    if name == "z4_mul":
+        return sk, sym, build_finite_group_model(sk, sym, (1, 2, 3, 4), 1, lambda a, b: (a * b) % 5, lambda a: pow(a, -1, 5))
+    return sk, sym, build_finite_group_model(
+        sk, sym, ((0, 0), (0, 1), (1, 0), (1, 1)), (0, 0),
+        lambda a, b: ((a[0] + b[0]) % 2, (a[1] + b[1]) % 2), lambda a: a,
+    )
 
 class _AppHandler(BaseHTTPRequestHandler):
     def log_message(self, format: str, *args: object) -> None:
@@ -240,71 +407,42 @@ class _AppHandler(BaseHTTPRequestHandler):
         try:
             if self.path == "/api/discover":
                 rep = discover_sketch_from_data("Record", body if isinstance(body, list) else [])
-                out = json.dumps({
-                    "ok": True,
-                    "theory_class": rep.theory_class,
-                    "discovered_keys": rep.discovered_keys,
-                    "discovered_equations": rep.discovered_equations,
-                    "logical_axioms": rep.logical_axioms,
-                }, ensure_ascii=False).encode("utf-8")
+                out = json.dumps({"ok": True, "theory_class": rep.theory_class, "discovered_keys": rep.discovered_keys, "discovered_equations": rep.discovered_equations, "logical_axioms": rep.logical_axioms}, ensure_ascii=False).encode("utf-8")
             elif self.path == "/api/patchwork-align":
-                ents = tuple(body.get("entities", []))
-                ok = align_agents_via_patchwork(
-                    ents,
-                    body.get("agent1", {}),
-                    body.get("agent2", {}),
-                    body.get("synonyms", {}),
-                )
-                reasoner = TrameOpenWorldReasoner(
-                    universe=("doc1", "doc2", "doc3_non_traite"),
-                    proven_true=("doc1",),
-                    proven_false=(),
-                )
+                ok = align_agents_via_patchwork(tuple(body.get("entities", [])), body.get("agent1", {}), body.get("agent2", {}), body.get("synonyms", {}))
+                reasoner = TrameOpenWorldReasoner(universe=("doc1", "doc2", "doc3_non_traite"), proven_true=("doc1",), proven_false=())
                 out = json.dumps({"ok": ok, "unknown": list(reasoner.unknown_elements())}, ensure_ascii=False).encode("utf-8")
             elif self.path == "/api/ai-extract":
-                axioms = [
-                    ForAll(
-                        "inv", "Invoice",
-                        And((
-                            EqPath(("invoice_contract", "contract_currency"), ("invoice_currency",)),
-                            UniqueKey("Invoice", ("invoice_currency",)),
-                        )),
-                    )
-                ]
-                schema, ext_sk = syntaxize_theory(
-                    entities=["Contract", "Invoice"],
-                    types={"Currency": ("EUR", "USD")},
-                    arrows=[
-                        ("contract_currency", "Contract", "Currency"),
-                        ("invoice_contract", "Invoice", "Contract"),
-                        ("invoice_currency", "Invoice", "Currency"),
-                    ],
-                    axioms=axioms,
-                    max_depth=2,
-                )
-                llm_fn = make_openai_compat_backend(
-                    base_url=body.get("url", "http://" + "127.0.0.1" + ":" + "8080" + "/v1"),
-                    model=body.get("model", "qwen2.5-coder-3b-instruct"),
-                )
+                axioms = [ForAll("inv", "Invoice", And((EqPath(("invoice_contract", "contract_currency"), ("invoice_currency",)), UniqueKey("Invoice", ("invoice_currency",)))))]
+                schema, ext_sk = syntaxize_theory(entities=["Contract", "Invoice"], types={"Currency": ("EUR", "USD")}, arrows=[("contract_currency", "Contract", "Currency"), ("invoice_contract", "Invoice", "Contract"), ("invoice_currency", "Invoice", "Currency")], axioms=axioms, max_depth=2)
+                llm_fn = make_openai_compat_backend(base_url=body.get("url", "http://" + "127.0.0.1" + ":" + "8080" + "/v1"), model=body.get("model", "qwen2.5-coder-3b-instruct"))
                 rep = CertifiedKnowledgeExtractor(schema, ext_sk).extract_from_text(body.get("text", ""), llm_fn, max_retries=3)
                 if rep.is_valid and rep.model is not None:
-                    tables_dict = {str(o.value): list(elems) for o, elems in rep.model.sets.items()}
-                    out = json.dumps({"ok": True, "tables": tables_dict}, ensure_ascii=False).encode("utf-8")
+                    out = json.dumps({"ok": True, "tables": {str(o.value): list(e) for o, e in rep.model.sets.items()}}, ensure_ascii=False).encode("utf-8")
                 else:
                     out = json.dumps({"ok": False, "error_message": rep.error_message}, ensure_ascii=False).encode("utf-8")
             elif self.path == "/api/sketch-dot":
-                preset = body.get("preset", "group")
-                sk, _ = getattr(StandardSketches, preset)()
-                out = json.dumps({
-                    "ok": True,
-                    "dot": sk.to_dot(include_identities=False),
-                    "objects": sorted(str(o.value) for o in sk.objects),
-                    "num_arrows": len(sk.arrows),
-                    "num_cones": len(sk.cones),
-                }, ensure_ascii=False).encode("utf-8")
+                sk, _ = getattr(StandardSketches, body.get("preset", "group"))()
+                out = json.dumps({"ok": True, "dot": sk.to_dot(include_identities=False), "objects": sorted(str(o.value) for o in sk.objects), "num_arrows": len(sk.arrows), "num_cones": len(sk.cones)}, ensure_ascii=False).encode("utf-8")
+            elif self.path == "/api/math-iso":
+                _, sym, m1 = _build_preset_group(body.get("g1", "z4_add"))
+                _, _, m2 = _build_preset_group(body.get("g2", "z4_mul"))
+                iso = find_isomorphism(m1, m2)
+                bij = {str(x): str(iso.components[sym["G"]](x)) for x in m1.sets[sym["G"]]} if iso else None
+                out = json.dumps({"ok": True, "isomorphic": iso is not None, "bijection": bij}, ensure_ascii=False).encode("utf-8")
+            elif self.path == "/api/math-logic":
+                kind = body.get("kind", "alg")
+                axs = [ForAll("e", "Emp", EqPath(("manager", "dept"), ("dept",)))]
+                if kind in ("alg", "geom"):
+                    axs.append(UniqueKey("Emp", ("email",)))
+                if kind == "geom":
+                    axs.append(SurjectiveCover("Dept", ("dept",)))
+                _, ext = syntaxize_theory(["Emp", "Dept"], {"Str": ("a@x.fr",)}, [("email", "Emp", "Str"), ("dept", "Emp", "Dept"), ("manager", "Emp", "Emp")], axs, max_depth=2)
+                A, B = Object("A"), Object("B")
+                g2 = CompositiveGraph({A, B}, {identity(A), identity(B), Arrow(A, "f", B)})
+                out = json.dumps({"ok": True, "theory_class": classify_theory(axs), "formulas": semantize_sketch(ext), "tensor_sq": len(tensor_square(g2, g2).arrows), "tensor_full": len(tensor_full(g2, g2).arrows), "tensor_cart": len(tensor_cartesian(g2, g2).arrows)}, ensure_ascii=False).encode("utf-8")
             elif self.path == "/api/merge-csv":
-                merged = fusionner_textes_csv(body.get("texte_a", ""), body.get("texte_b", ""), body.get("colonne_cle", "email"))
-                out = json.dumps({"ok": True, **merged}, ensure_ascii=False).encode("utf-8")
+                out = json.dumps({"ok": True, **fusionner_textes_csv(body.get("texte_a", ""), body.get("texte_b", ""), body.get("colonne_cle", "email"))}, ensure_ascii=False).encode("utf-8")
             elif self.path == "/api/audit":
                 res = auditer_factures(body.get("contrats", []), body.get("factures", []))
                 out = json.dumps({"ok": res.ok, "resume": res.resume, "erreurs": res.erreurs}, ensure_ascii=False).encode("utf-8")
