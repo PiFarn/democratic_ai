@@ -8,6 +8,7 @@ version = "0.5.0"
 description = "Bibliothèque catégorique (Esquisses d'Ehresmann/Lair, Trames, Patchworks, Logique 1er Ordre) & IA Neuro-Symbolique"
 readme = "README.md"
 requires-python = ">=3.10"
+license = {text = "MIT"}
 dependencies = []
 
 [project.optional-dependencies]
