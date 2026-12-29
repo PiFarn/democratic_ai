@@ -10,7 +10,7 @@
 
 ### 1. Installation en 1 ligne (zéro dépendance externe)
 ```bash
-pip install --no-build-isolation git+https://github.com/PiFarn/lair_sketch.git
+pip install git+https://github.com/PiFarn/lair_sketch.git
 
 ```
 
