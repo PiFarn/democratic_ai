@@ -140,7 +140,7 @@ class SketchGuidedCoder:
     ) -> MicroStepResult:
         arch = audit_python_package(self.repo_dir)
         base_prompt = (
-            f"{arch.to_llm_context_prompt()}\n\n"
+            f"Projet `{arch.package_name}` ({len(arch.modules)} modules). Règle: 0 cycle d'imports, ne jamais importer web_ui.\n"
             f"Étape actuelle : {step_name} dans `{target_file}`.\n"
             f"Consigne précise (produis uniquement le code Python propre, sans texte autour) :\n{specification}"
         )
