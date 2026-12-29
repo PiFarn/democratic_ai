@@ -5,6 +5,7 @@ import webbrowser
 
 from .ai_discovery import TrameOpenWorldReasoner, align_agents_via_patchwork, discover_sketch_from_data
 from .apps import auditer_factures, fusionner_textes_csv, verifier_planning
+from .code_architect import audit_python_package, build_code_architecture_schema
 from .core import Arrow, CompositiveGraph, Object, identity
 from .library import StandardSketches, build_finite_group_model, find_isomorphism
 from .llm_agent import CertifiedKnowledgeExtractor, make_openai_compat_backend
@@ -69,6 +70,7 @@ def _render_ui_html(mode: str = "ai") -> str:
       <button class="tab-btn active" onclick="openTab('ai-discover', this)">1. Découverte de Patterns & Induction d'Esquisse</button>
       <button class="tab-btn" onclick="openTab('ai-llm', this)">2. Extracteur LLM Anti-Hallucination</button>
       <button class="tab-btn" onclick="openTab('ai-patchwork', this)">3. Alignement Patchwork & Trames Monde Ouvert</button>
+      <button class="tab-btn" onclick="openTab('ai-code', this)">4. Architecte Code & Audit AST</button>
     </div>
 
     <div id="ai-discover" class="panel active">
@@ -115,6 +117,24 @@ def _render_ui_html(mode: str = "ai") -> str:
       </div>
       <button class="btn" onclick="runPatchworkAlign()">Vérifier la C-connexion par Patchwork</button>
       <div id="pw-out"></div>
+    </div>
+    <div id="ai-code" class="panel">
+      <h2 style="margin-top:0;">Architecte Logiciel & Garde-fou pour LLM Codeur</h2>
+      <p style="color:#475569; font-size:14px;">1) Audite les dépendances AST de votre package Python (cycles d'imports & couches). 2) Vérifie qu'un plan de fonctionnalité proposé par <code>qwen2.5-coder</code> associe bien chaque test unitaire au bon module.</p>
+      <div class="step">
+        <span class="step-title">1. Audit architectural d'un package Python local</span>
+        <div class="grid2">
+          <input type="text" id="arch-pkg" value="isi_sketch">
+          <button class="btn" onclick="runCodeAudit()">Auditer les imports & couches</button>
+        </div>
+        <div id="arch-out"></div>
+      </div>
+      <div class="step">
+        <span class="step-title">2. Validation d'un plan de développement IA (Feature -> Module == Test -> Module)</span>
+        <textarea id="code-spec" style="font-family:inherit; height:70px;">On veut ajouter la fonctionnalité export_svg dans le module library et créer le test test_export_svg pour export_svg.</textarea>
+        <button class="btn" style="margin-top:10px;" onclick="runCodePlan()">Vérifier le plan avec le LLM local</button>
+        <div id="code-plan-out"></div>
+      </div>
     </div>
   </div>
 
@@ -237,6 +257,26 @@ def _render_ui_html(mode: str = "ai") -> str:
       btn.parentElement.parentElement.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
       document.getElementById(id).classList.add('active');
       btn.classList.add('active');
+    }}
+
+    async function runCodeAudit() {{
+      const box = document.getElementById('arch-out');
+      const res = await fetch('/api/code-audit', {{ method: 'POST', body: JSON.stringify({{ pkg: document.getElementById('arch-pkg').value }}) }});
+      const data = await res.json();
+      box.className = data.is_valid ? 'ok' : 'err';
+      box.innerHTML = data.is_valid
+        ? `✅ Architecture saine : <strong>${{data.modules.length}} modules</strong>, <strong>${{data.imports.length}} imports internes</strong>, 0 cycle, 0 violation.`
+        : `❌ Anomalies : ${{[...data.layer_violations, ...data.cycles.map(c => "Cycle: " + c.join(" -> "))].join(" | ")}}`;
+    }}
+
+    async function runCodePlan() {{
+      const box = document.getElementById('code-plan-out');
+      box.className = 'step'; box.innerText = '⏳ Validation catégorique du plan de code en cours...';
+      const res = await fetch('/api/code-plan', {{ method: 'POST', body: JSON.stringify({{ url: document.getElementById('ai-url').value, model: document.getElementById('ai-model').value, text: document.getElementById('code-spec').value }}) }});
+      const data = await res.json();
+      if (!data.ok) {{ box.className = 'err'; box.innerText = '❌ ' + (data.error || data.error_message); return; }}
+      const rowsHtml = Object.entries(data.tables).map(([k, v]) => `<li><strong>${{k}}</strong> : ${{v.join(', ')}}</li>`).join('');
+      box.className = 'ok'; box.innerHTML = `✅ Plan de développement certifié cohérent !<ul>${{rowsHtml}}</ul>`;
     }}
 
     async function runDiscovery() {{
@@ -405,7 +445,18 @@ class _AppHandler(BaseHTTPRequestHandler):
         length = int(self.headers.get("Content-Length", "0"))
         body = json.loads(self.rfile.read(length).decode("utf-8"))
         try:
-            if self.path == "/api/discover":
+            if self.path == "/api/code-audit":
+                rep = audit_python_package(body.get("pkg", "isi_sketch"), forbidden_deps=[("core", "web_ui"), ("core", "llm_agent"), ("logic", "web_ui")])
+                out = json.dumps({"ok": True, "is_valid": rep.is_valid, "modules": rep.modules, "imports": rep.imports, "cycles": rep.cycles, "layer_violations": rep.layer_violations}, ensure_ascii=False).encode("utf-8")
+            elif self.path == "/api/code-plan":
+                schema = build_code_architecture_schema()
+                llm_fn = make_openai_compat_backend(base_url=body.get("url", "http://" + "127.0.0.1" + ":" + "8080" + "/v1"), model=body.get("model", "qwen2.5-coder-1.5b-instruct"))
+                rep = CertifiedKnowledgeExtractor(schema).extract_from_text(body.get("text", ""), llm_fn, max_retries=3)
+                if rep.is_valid and rep.model is not None:
+                    out = json.dumps({"ok": True, "tables": {str(o.value): list(e) for o, e in rep.model.sets.items()}}, ensure_ascii=False).encode("utf-8")
+                else:
+                    out = json.dumps({"ok": False, "error_message": rep.error_message}, ensure_ascii=False).encode("utf-8")
+            elif self.path == "/api/discover":
                 rep = discover_sketch_from_data("Record", body if isinstance(body, list) else [])
                 out = json.dumps({"ok": True, "theory_class": rep.theory_class, "discovered_keys": rep.discovered_keys, "discovered_equations": rep.discovered_equations, "logical_axioms": rep.logical_axioms}, ensure_ascii=False).encode("utf-8")
             elif self.path == "/api/patchwork-align":
