@@ -3,6 +3,7 @@ import argparse
 import sys
 
 from .core import Object
+from .code_architect import compare_with_git_head, install_git_pre_push_hook
 from .web_ui import launch_web_ui
 from .cql import export_migration_report, migrate_pi, migrate_pullback, migrate_sigma
 from .io import load_functor_json, load_model_json, load_sketch_json, save_model_json, save_sketch_json
@@ -44,10 +45,16 @@ def main(argv: list[str] | None = None) -> int:
     p_cmp.add_argument("--op", required=True, help="Nom de l'opération binaire (ex: m).")
     p_cmp.add_argument("-o", "--output", default="comparison.html")
 
+    # 0b. guard & install-hook
+    p_guard = sub.add_parser("guard", help="Vérifie l'architecture AST vs Git HEAD (idéal en CI ou hook pre-push).")
+    p_guard.add_argument("--repo", default=".")
+    p_hook = sub.add_parser("install-hook", help="Installe le garde-fou automatique .git/hooks/pre-push.")
+    p_hook.add_argument("--repo", default=".")
+
     # 0. ui
     p_ui = sub.add_parser("ui", help="Lance l'interface web locale des assistants pratiques.")
     p_ui.add_argument("--port", type=int, default=8500)
-    p_ui.add_argument("--mode", choices=["ai", "math", "apps"], default="ai")
+    p_ui.add_argument("--mode", choices=["architect", "math", "apps"], default="architect")
 
     # 6. migrate
     p_mig = sub.add_parser("migrate", help="Exécute une migration de données fonctorielle (delta, sigma, pi).")
@@ -68,7 +75,18 @@ def main(argv: list[str] | None = None) -> int:
         raise ValueError("Spécifiez --preset ou --file.")
 
     try:
-        if args.command == "ui":
+        if args.command == "guard":
+            diff = compare_with_git_head(args.repo, forbidden_deps=[("core", "web_ui"), ("core", "llm_agent"), ("logic", "web_ui")])
+            if not diff.is_safe_to_push:
+                print("[isi_sketch GUARD] RUPTURE ARCHITECTURALE DÉTECTÉE :")
+                print(diff.repair_prompt)
+                return 1
+            print(f"[isi_sketch GUARD] Architecture saine sur {diff.branch} ({len(diff.modified_files)} fichier(s) modifié(s)).")
+            return 0
+        elif args.command == "install-hook":
+            print(install_git_pre_push_hook(args.repo))
+            return 0
+        elif args.command == "ui":
             launch_web_ui(port=args.port, mode=args.mode)
         elif args.command == "info":
             sk = get_sketch(args.preset, args.file)

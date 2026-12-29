@@ -196,3 +196,156 @@ def build_code_architecture_schema() -> RelationalSchema:
         constraints=[(("test_feature", "feature_module"), ("test_module",))],
         max_depth=2,
     )
+
+import subprocess
+
+@dataclass(frozen=True, slots=True)
+class GitArchitectureDiff:
+    is_git_repo: bool
+    branch: str
+    modified_files: list[str]
+    added_apis: dict[str, list[str]]
+    removed_apis: dict[str, list[str]]
+    new_cycles: list[list[str]]
+    new_violations: list[str]
+    is_safe_to_push: bool
+    repair_prompt: str
+
+def compare_with_git_head(
+    repo_dir: str = ".",
+    forbidden_deps: list[tuple[str, str]] | None = None,
+) -> GitArchitectureDiff:
+    """
+    Compare l'architecture actuelle du répertoire de travail avec le dernier commit Git (HEAD) :
+    - Liste les apports (nouvelles fonctions/classes ajoutées)
+    - Détecte les régressions (API supprimées, nouveaux cycles, violations de couches)
+    - Génère un prompt de réparation pour le LLM si l'architecture est cassée.
+    """
+    root = Path(repo_dir).resolve()
+    check = subprocess.run(["git", "rev-parse", "--is-inside-work-tree"], cwd=root, capture_output=True, text=True)
+    if check.returncode != 0:
+        return GitArchitectureDiff(False, "", [], {}, {}, [], [], False, "")
+
+    branch = subprocess.run(["git", "rev-parse", "--abbrev-ref", "HEAD"], cwd=root, capture_output=True, text=True).stdout.strip()
+    status_lines = subprocess.run(["git", "status", "--porcelain"], cwd=root, capture_output=True, text=True).stdout.splitlines()
+    modified = [line[3:].strip() for line in status_lines if line.strip()]
+
+    # 1. Audit de l'état actuel sur disque
+    current_rep = audit_python_package(str(root), forbidden_deps=forbidden_deps)
+
+    # 2. Audit de l'état HEAD (reconstruit depuis git show HEAD:...)
+    pkg_name = current_rep.package_name
+    sub_pkg = root / pkg_name
+    target_prefix = f"{pkg_name}/" if sub_pkg.is_dir() else ""
+
+    head_files = subprocess.run(["git", "ls-tree", "-r", "--name-only", "HEAD"], cwd=root, capture_output=True, text=True).stdout.splitlines()
+    head_sources: dict[str, str] = {}
+    for hf in head_files:
+        if hf.endswith(".py") and hf.startswith(target_prefix) and "/tests/" not in f"/{hf}" and not Path(hf).name.startswith("test_"):
+            show = subprocess.run(["git", "show", f"HEAD:{hf}"], cwd=root, capture_output=True, text=True)
+            if show.returncode == 0:
+                rel = hf[len(target_prefix):] if target_prefix else hf
+                head_sources[rel] = show.stdout
+
+    head_rep = _analyze_ast_sources(pkg_name, head_sources, forbidden_deps=forbidden_deps)
+
+    # 3. Calcul des apports et régressions d'API publique
+    added_apis: dict[str, list[str]] = {}
+    removed_apis: dict[str, list[str]] = {}
+    all_mods = sorted(set(head_rep.modules) | set(current_rep.modules))
+    for m in all_mods:
+        old_s = set(head_rep.public_api.get(m, []))
+        new_s = set(current_rep.public_api.get(m, []))
+        if new_s - old_s:
+            added_apis[m] = sorted(new_s - old_s)
+        if old_s - new_s:
+            removed_apis[m] = sorted(old_s - new_s)
+
+    old_cycles = {tuple(c) for c in head_rep.cycles}
+    new_cycles = [c for c in current_rep.cycles if tuple(c) not in old_cycles]
+    new_violations = [v for v in current_rep.layer_violations if v not in set(head_rep.layer_violations)]
+
+    is_safe = current_rep.is_valid and (len(new_cycles) == 0) and (len(new_violations) == 0)
+
+    # 4. Génération du prompt de réparation si l'architecture est cassée
+    repair_lines: list[str] = []
+    if not is_safe:
+        repair_lines.append("Les dernières modifications apportent des améliorations utiles mais cassent l'architecture du projet.")
+        if added_apis:
+            repair_lines.append("CONSERVE IMPÉRATIVEMENT ces nouveaux apports fonctionnels :")
+            for m, syms in added_apis.items():
+                repair_lines.append(f"  - Dans `{m}.py` : {', '.join(syms)}")
+        repair_lines.append("CORRIGE UNIQUEMENT ces ruptures d'architecture :")
+        for cyc in current_rep.cycles:
+            repair_lines.append(f"  - Supprime le cycle d'imports : {' -> '.join(cyc)} (extrais l'interface commune ou inverse la dépendance).")
+        for viol in current_rep.layer_violations:
+            repair_lines.append(f"  - {viol}")
+
+    return GitArchitectureDiff(
+        is_git_repo=True,
+        branch=branch,
+        modified_files=modified,
+        added_apis=added_apis,
+        removed_apis=removed_apis,
+        new_cycles=new_cycles,
+        new_violations=new_violations,
+        is_safe_to_push=is_safe,
+        repair_prompt="\n".join(repair_lines),
+    )
+
+def git_rollback_working_tree(repo_dir: str = ".") -> str:
+    """Restaure l'état propre du dernier commit HEAD (annule les modifications cassantes)."""
+    root = Path(repo_dir).resolve()
+    subprocess.run(["git", "checkout", "--", "."], cwd=root, check=True, capture_output=True, text=True)
+    return "Modifications annulées : le code est revenu à l'état sain de HEAD."
+
+def git_commit_push(repo_dir: str, message: str) -> str:
+    """Ajoute, committe et pousse les modifications validées sur le dépôt distant."""
+    root = Path(repo_dir).resolve()
+    subprocess.run(["git", "add", "."], cwd=root, check=True, capture_output=True, text=True)
+    commit_res = subprocess.run(["git", "commit", "-m", message], cwd=root, capture_output=True, text=True)
+    if commit_res.returncode != 0 and "nothing to commit" not in commit_res.stdout:
+        raise RuntimeError(commit_res.stderr or commit_res.stdout)
+    push_res = subprocess.run(["git", "push"], cwd=root, capture_output=True, text=True)
+    if push_res.returncode != 0:
+        raise RuntimeError(push_res.stderr or push_res.stdout)
+    return f"Commit et push réussis sur origin ({message})."
+
+def simulate_patch_on_package(
+    repo_dir: str,
+    target_filename: str,
+    proposed_code: str,
+    forbidden_deps: list[tuple[str, str]] | None = None,
+) -> ArchitectureReport:
+    """
+    Simule l'ajout ou le remplacement d'un fichier `.py` proposé par un LLM externe
+    AVANT même de l'écrire sur disque, et vérifie l'esquisse architecturale résultante.
+    """
+    root = Path(repo_dir).resolve()
+    sub_pkg = root / root.name
+    target_dir = sub_pkg if sub_pkg.is_dir() else root
+
+    sources = {
+        str(py_file.relative_to(target_dir)): py_file.read_text(encoding="utf-8")
+        for py_file in sorted(target_dir.rglob("*.py"))
+        if ".venv" not in py_file.parts and "tests" not in py_file.parts
+    }
+    clean_name = Path(target_filename).name
+    sources[clean_name] = proposed_code
+    return _analyze_ast_sources(target_dir.name, sources, forbidden_deps=forbidden_deps)
+
+def install_git_pre_push_hook(repo_dir: str = ".") -> str:
+    """Installe un hook Git pre-push automatique qui bloque tout push cassant l'architecture."""
+    root = Path(repo_dir).resolve()
+    hooks_dir = root / ".git" / "hooks"
+    if not hooks_dir.exists():
+        raise FileNotFoundError(f"Dépôt Git introuvable dans {root}")
+    hook_file = hooks_dir / "pre-push"
+    hook_script = (
+        "#!/usr/bin/env sh\n"
+        "echo '[isi_sketch] Vérification catégorique de l architecture avant push...'\n"
+        "python -m isi_sketch guard\n"
+    )
+    hook_file.write_text(hook_script, encoding="utf-8")
+    hook_file.chmod(0o755)
+    return f"Hook Git pre-push installé dans {hook_file}"
