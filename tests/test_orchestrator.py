@@ -81,3 +81,26 @@ def test_web_researcher_triplet_extraction_and_synthesis():
     rep = PatchworkWebSynthesizer().synthesize(facts)
     assert ("Python", "version", "3.14") in rep.consensus_facts
     assert len(rep.conflicts) == 1
+
+def test_feature_orchestrator_multi_file_and_mes(tmp_path):
+    from democratic_ai import FeatureOrchestrator
+
+    mem_file = tmp_path / "auto_mes.json"
+    orch = FeatureOrchestrator("democratic_ai", memory_path=str(mem_file))
+
+    def fake_llm(prompt: str) -> str:
+        if "pytest" in prompt:
+            return "def test_math_helper():\n    assert 2 + 2 == 4\n"
+        return "def add_numbers(a: int, b: int) -> int:\n    return a + b\n"
+
+    delivery = orch.build_and_memorize(
+        feature_name="Arithmetique",
+        module_file="math_helper.py",
+        specification="Addition de deux entiers",
+        llm_fn=fake_llm,
+    )
+    assert delivery.is_valid is True
+    assert "math_helper.py" in delivery.files_generated
+    assert "test_math_helper.py" in delivery.files_generated
+    assert delivery.memory_record["concept"] == "Feature_Arithmetique"
+    assert mem_file.exists()

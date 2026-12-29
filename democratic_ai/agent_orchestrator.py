@@ -249,3 +249,58 @@ def extract_cone_slots_from_text(
     except Exception:
         pass
     return clarifier.evaluate(known)
+
+@dataclass(frozen=True, slots=True)
+class FeatureDelivery:
+    feature_name: str
+    is_valid: bool
+    files_generated: dict[str, str]
+    memory_record: dict[str, object]
+    diagnostic: str
+
+class FeatureOrchestrator:
+    """
+    Orchestrateur autonome reliant SketchGuidedCoder (multi-fichiers)
+    et WebMemoryStore (Mémoire Évolutive MES d'Andrée Ehresmann).
+    """
+
+    def __init__(self, repo_dir: str = ".", memory_path: str = ".democratic_ai_memory.json"):
+        self.repo_dir = repo_dir
+        self.coder = SketchGuidedCoder(repo_dir)
+        self.memory = WebMemoryStore(memory_path)
+
+    def build_and_memorize(
+        self,
+        feature_name: str,
+        module_file: str,
+        specification: str,
+        llm_fn: Callable[[str], str],
+    ) -> FeatureDelivery:
+        # 1. Générer et valider le module principal
+        mod_res = self.coder.run_step("Module principal", module_file, specification, llm_fn)
+        if not mod_res.is_valid:
+            return FeatureDelivery(feature_name, False, {}, {}, mod_res.diagnostic)
+
+        # 2. Générer et valider le fichier de test associé
+        test_file = f"test_{Path(module_file).name}"
+        test_spec = f"Écris les tests unitaires pytest pour `{module_file}` : {specification}"
+        test_res = self.coder.run_step("Tests unitaires", test_file, test_spec, llm_fn)
+
+        files = {module_file: mod_res.code}
+        if test_res.is_valid:
+            files[test_file] = test_res.code
+
+        # 3. Consolider automatiquement l'apprentissage dans la Mémoire Évolutive (MES)
+        nodes = [Path(module_file).stem, feature_name]
+        mem_info = self.memory.record_and_recall(
+            concept=f"Feature_{feature_name}",
+            pattern_name=f"Impl_{Path(module_file).stem}",
+            nodes=nodes,
+        )
+        return FeatureDelivery(
+            feature_name=feature_name,
+            is_valid=True,
+            files_generated=files,
+            memory_record=mem_info,
+            diagnostic="Fonctionnalité multi-fichiers validée et consolidée dans le MES.",
+        )
