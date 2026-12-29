@@ -72,3 +72,26 @@ Expose les outils `audit_architecture`, `simulate_patch` et `git_guard` sur `std
   }
 }
 ```
+
+---
+
+## Guide pratique d'utilisation au quotidien
+
+### 1. Configuration initiale (1 seule fois par PC ou projet)
+* **Diagnostiquer le matériel et configurer un LLM local léger** :
+  ```bash
+  python -m isi_sketch setup-llm
+  ```
+* **Activer le verrou automatique sur un dépôt Git** (bloque tout push cassant l'architecture) :
+  ```bash
+  python -m isi_sketch install-hook
+  ```
+
+### 2. Mode A — Avec un LLM dans votre navigateur (ChatGPT, Claude, Gemini)
+1. Lancez l'interface locale : `python -m isi_sketch ui`
+2. **Avant de coder** : Sélectionnez votre dépôt (ou parcourez un dossier Python, C/C++, JS/TS, Rust, Go ou Java) et cliquez sur **Copier** dans *Contrat Architectural* pour cadrer l'IA dès le premier message.
+3. **Avant d'écrire sur disque** : Collez le code généré par l'IA dans le *Simulateur de Patch* ; en cas de rejet, copiez le **Prompt d'aiguillage** généré et renvoyez-le tel quel au LLM.
+4. **Après modification** : Cliquez sur **Analyser & Comparer à Git HEAD** pour contrôler les apports, récupérer le squelette `pytest`, puis cliquez sur **Committer & Pousser sur GitHub** (ou **Rollback HEAD**).
+
+### 3. Mode B — Avec un agent intégré (VS Code, Cline, Continue, Claude Desktop)
+Une fois le serveur MCP configuré (`python -m isi_sketch mcp`), l'agent IA appelle automatiquement `audit_architecture`, `simulate_patch` et `git_guard` pour s'auto-vérifier avant chaque modification de fichier.
