@@ -519,7 +519,7 @@ class _AppHandler(BaseHTTPRequestHandler):
                     prompt = f"{arch.to_llm_context_prompt()}\n\nÉtape : {body.get('step_name', 'Implémentation')} -> `{tfile}`\nConsigne : {spec}"
                     out = json.dumps({"ok": True, "mode": "prompt", "prompt": prompt}, ensure_ascii=False).encode("utf-8")
                 else:
-                    llm_fn = make_openai_compat_backend(base_url=body.get("url", "http://127.0.0"), model=body.get("model", "qwen2.5-coder-1.5b-instruct"))
+                    llm_fn = make_openai_compat_backend(base_url=body.get("url", "http://127.0.0.1:8080/v1"), model=body.get("model", "qwen2.5-coder-1.5b-instruct"), json_mode=False)
                     res = SketchGuidedCoder(repo).run_step(body.get("step_name", "Implémentation"), tfile, spec, llm_fn)
                     out = json.dumps({"ok": True, "mode": "exec", "is_valid": res.is_valid, "code": res.code, "diagnostic": res.diagnostic}, ensure_ascii=False).encode("utf-8")
             elif self.path == "/api/hw-llm":

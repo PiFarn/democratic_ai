@@ -58,13 +58,16 @@ def _detect_gpu() -> tuple[str, str]:
     return "CPU seul", platform.processor() or "Processeur standard"
 
 def _probe_local_servers() -> str | None:
-    for url in ("http://127.0.0", "http://127.0.0"):
-        try:
-            with urllib.request.urlopen(url, timeout=1.0) as resp:
-                if resp.status == 200:
-                    return url.replace("/models", "")
-        except Exception:
-            continue
+    h = "127.0.0.1"
+    for port in ("8080", "11434"):
+        base = "http://" + h + ":" + port
+        for path in ("/v1/models", "/health"):
+            try:
+                with urllib.request.urlopen(base + path, timeout=2.5) as resp:
+                    if resp.status in (200, 503):
+                        return base + "/v1"
+            except Exception:
+                continue
     return None
 
 def _find_local_gguf() -> list[str]:
