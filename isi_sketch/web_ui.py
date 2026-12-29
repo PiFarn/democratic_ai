@@ -4,6 +4,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 import webbrowser
 
 from .apps import auditer_factures, fusionner_textes_csv, verifier_planning
+from .library import StandardSketches
 from .llm_agent import CertifiedKnowledgeExtractor, make_openai_compat_backend
 from .logic import And, EqPath, ForAll, UniqueKey, syntaxize_theory
 
@@ -37,6 +38,7 @@ HTML_PAGE = """<!DOCTYPE html>
     .ok { background: #dcfce7; border: 1px solid #86efac; color: #166534; padding: 14px; border-radius: 10px; margin-top: 16px; font-weight: 600; }
     .err { background: #fee2e2; border: 1px solid #fca5a5; color: #991b1b; padding: 14px; border-radius: 10px; margin-top: 16px; font-weight: 600; }
   </style>
+  <script src="https://cdn.jsdelivr.net/npm/@viz-js/viz@3.4.0/lib/viz-standalone.js"></script>
 </head>
 <body>
   <header>
@@ -49,6 +51,7 @@ HTML_PAGE = """<!DOCTYPE html>
     <button class="tab-btn" onclick="openTab('tab-fact', this)">2. Vérifier mes Devis & Factures</button>
     <button class="tab-btn" onclick="openTab('tab-plan', this)">3. Vérifier mon Planning</button>
     <button class="tab-btn" onclick="openTab('tab-ai', this)">4. Assistant IA Anti-Hallucination</button>
+    <button class="tab-btn" onclick="openTab('tab-viz', this)">5. Explorateur Graphique d'Esquisses</button>
   </div>
 
   <!-- ONGLET 1 : FUSION CSV -->
@@ -158,7 +161,7 @@ HTML_PAGE = """<!DOCTYPE html>
       <div class="grid2">
         <div>
           <label><strong>Adresse du serveur (llama-server / Ollama)</strong></label>
-          <input type="text" id="ai-url" value="http://127.0.0">
+          <input type="text" id="ai-url" value="http://127.0.0.1:8080/v1">
         </div>
         <div>
           <label><strong>Nom du modèle</strong></label>
@@ -174,6 +177,27 @@ HTML_PAGE = """<!DOCTYPE html>
 
     <button class="btn" onclick="runAiExtract()">Étape 3 : Extraire et vérifier avec l'IA</button>
     <div id="ai-out"></div>
+  </div>
+
+  <!-- ONGLET 5 : EXPLORATEUR GRAPHIQUE D ESQUISSES -->
+  <div id="tab-viz" class="panel">
+    <h2 style="margin-top:0;">Explorateur Graphique des Esquisses</h2>
+    <p style="color:#475569; font-size:14px;">Visualisez la structure mathématique (objets, flèches, cônes limites) des esquisses standard de la bibliothèque.</p>
+    <div class="step">
+      <span class="step-title">Choisissez une esquisse à afficher</span>
+      <div class="grid2">
+        <select id="viz-preset">
+          <option value="group">Esquisse de Groupe (G, G2, G3, m, inv, e)</option>
+          <option value="category">Esquisse de Catégorie (Ob, Ar, Ar2, dom, cod, comp)</option>
+          <option value="ring">Esquisse d'Anneau (R, R2, add, mul, neg, 0, 1)</option>
+        </select>
+        <button class="btn" style="margin-top:0;" onclick="loadSketchViz()">Afficher le diagramme</button>
+      </div>
+    </div>
+    <div id="viz-meta" style="font-size:13px; color:#334155; margin-bottom:10px;"></div>
+    <div id="viz-canvas" style="background:#f8fafc; border:1px solid #cbd5e1; border-radius:10px; padding:16px; overflow:auto; min-height:260px; text-align:center;">
+      <em>Cliquez sur « Afficher le diagramme » pour générer le graphe vectoriel.</em>
+    </div>
   </div>
 
   <script>
@@ -315,6 +339,29 @@ HTML_PAGE = """<!DOCTYPE html>
       box.className = 'ok';
       box.innerHTML = `✅ Extraction certifiée sans hallucination !<ul>${rowsHtml}</ul>`;
     }
+    async function loadSketchViz() {
+      const preset = document.getElementById('viz-preset').value;
+      const canvas = document.getElementById('viz-canvas');
+      const meta = document.getElementById('viz-meta');
+      canvas.innerHTML = '⏳ Génération du graphe vectoriel...';
+      const res = await fetch('/api/sketch-dot', {
+        method: 'POST',
+        body: JSON.stringify({ preset })
+      });
+      const data = await res.json();
+      if (!data.ok) {
+        canvas.innerHTML = `<div class="err">❌ ${data.error}</div>`;
+        return;
+      }
+      meta.innerHTML = `<strong>Objets (${data.objects.length}) :</strong> ${data.objects.join(', ')} &nbsp;|&nbsp; <strong>Flèches saturées :</strong> ${data.num_arrows} &nbsp;|&nbsp; <strong>Cônes limites :</strong> ${data.num_cones}`;
+      if (window.Viz) {
+        const viz = await Viz.instance();
+        canvas.innerHTML = '';
+        canvas.appendChild(viz.renderSVGElement(data.dot));
+      } else {
+        canvas.innerHTML = `<pre style="text-align:left;">${data.dot}</pre>`;
+      }
+    }
   </script>
 </body>
 </html>"""
@@ -362,7 +409,7 @@ class _AppHandler(BaseHTTPRequestHandler):
                     max_depth=2,
                 )
                 llm_fn = make_openai_compat_backend(
-                    base_url=body.get("url", "http://127.0.0"),
+                    base_url=body.get("url", "http://127.0.0.1:8080/v1"),
                     model=body.get("model", "qwen2.5-coder-3b-instruct"),
                 )
                 rep = CertifiedKnowledgeExtractor(schema, ext_sk).extract_from_text(body.get("text", ""), llm_fn, max_retries=3)
@@ -371,6 +418,16 @@ class _AppHandler(BaseHTTPRequestHandler):
                     out = json.dumps({"ok": True, "tables": tables_dict}, ensure_ascii=False).encode("utf-8")
                 else:
                     out = json.dumps({"ok": False, "error_message": rep.error_message}, ensure_ascii=False).encode("utf-8")
+            elif self.path == "/api/sketch-dot":
+                preset = body.get("preset", "group")
+                sk, _ = getattr(StandardSketches, preset)()
+                out = json.dumps({
+                    "ok": True,
+                    "dot": sk.to_dot(include_identities=False),
+                    "objects": sorted(str(o.value) for o in sk.objects),
+                    "num_arrows": len(sk.arrows),
+                    "num_cones": len(sk.cones),
+                }, ensure_ascii=False).encode("utf-8")
             elif self.path == "/api/audit":
                 res = auditer_factures(body.get("contrats", []), body.get("factures", []))
                 out = json.dumps({"ok": res.ok, "resume": res.resume, "erreurs": res.erreurs}, ensure_ascii=False).encode("utf-8")
@@ -387,7 +444,7 @@ class _AppHandler(BaseHTTPRequestHandler):
 
 def launch_web_ui(port: int = 8500, open_browser: bool = True) -> None:
     server = HTTPServer(("127.0.0.1", port), _AppHandler)
-    url = f"http://127.0.0.1:{port}"
+    url = f"http://127.0.0.1:8080/v1.1:{port}"
     print(f"Interface Web isi_sketch démarrée sur {url} (Ctrl+C pour quitter)")
     if open_browser:
         webbrowser.open(url)
