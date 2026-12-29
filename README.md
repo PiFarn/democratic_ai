@@ -46,3 +46,29 @@ python -m isi_sketch guard          # Vérification CLI rapide (idéal pour agen
 pytest -v          # 31 tests unitaires (esquisses, trames, patchworks, CQL, guardrails, AST)
 python demo.py     # Démonstration complète en 10 chapitres + rapports SVG/HTML dans ./demo_outputs/
 ```
+
+---
+
+## Nouveautés v1.0.0 : Multi-langage, Mémoire Évolutive (MES), C++ & Serveur MCP
+
+### 1. Audit Multi-langage & Accélérateur C++ (`code_architect.py`, `cpp_accel/`)
+* **Support natif multi-langage** : Python, C/C++ (`#include`), JavaScript/TypeScript (`import`/`require`), Rust (`use`/`mod`), Go et Java.
+* **Accélérateur C++17 (`libgraph_sat.so`)** : Compilation automatique via `g++`/`clang++` pour la saturation rapide par congruence de chemins (`fast_saturate_paths`), avec repli transparent sur Python pur.
+
+### 2. Systèmes Évolutifs à Mémoire (`mes.py` — A. Ehresmann)
+* **Catégories évolutives $\mathcal{K}_t$ (`MemoryEvolutiveSystem`)** : Suivi temporel de l'évolution d'un système par foncteurs de transition.
+* **Principe de Multiplicité & Complexification** : Liaison de patterns en concepts-colimites (`bind_pattern_to_concept`) et rappel par analogie structurelle (`find_analogous_patterns`).
+
+### 3. Intégration directe aux éditeurs IA via Serveur MCP (`mcp_server.py`)
+Expose les outils `audit_architecture`, `simulate_patch` et `git_guard` sur `stdio` (JSON-RPC 2.0) pour **VS Code, Cline, Continue.dev, Cursor ou Claude Desktop** :
+
+```json
+{
+  "mcpServers": {
+    "isi_sketch": {
+      "command": "python",
+      "args": ["-m", "isi_sketch", "mcp"]
+    }
+  }
+}
+```
