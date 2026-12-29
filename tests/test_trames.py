@@ -1,51 +1,75 @@
 import pytest
-from isi_sketch import Arrow, CompositiveGraph, Cone, Functor, GraphBuilder, Object, SetModel, Sketch, identity
-from isi_sketch.trames import ExponentialSpec, Patchwork, StandardTransformation, Trame
+from isi_sketch import Arrow, CompositiveGraph, Functor, GraphBuilder, Object, SetModel, Sketch, identity
+from isi_sketch.patchworks import Patchwork, PatchworkCone, PatchworkFigure, PatchworkTriangle
+from isi_sketch.trames import LogicTrames
 
-def test_trame_exponential_and_patchwork_standard_transformation():
-    # 1. Trame avec objet exponentiel Z = Y^X où |X|=2, |Y|=2 => |Z|=4
-    X, Y, Z, ZX = Object("X"), Object("Y"), Object("Z"), Object("ZxX")
-    p1, p2 = Arrow(ZX, "p1", Z), Arrow(ZX, "p2", X)
-    app = Arrow(ZX, "app", Y)
+def test_lair_recursive_trames_order_1():
+    # 1. Trame de négation autonome (Diagramme 21, sans topos)
+    t_neg = LogicTrames.negation_trame()
+    assert t_neg.order == 1
+    assert len(t_neg.h_minus) == 1
+    assert t_neg.h_minus[0].kind == "co_universel"
 
-    objs, arrs, pairs, comp = GraphBuilder({X, Y, Z, ZX}, {p1, p2, app}, max_depth=1).build()
-    sk = Sketch(objs, arrs, pairs, composition=comp)
+    # 2. Trame de l'objet des entiers naturels (Diagramme 26)
+    t_nat = LogicTrames.nat_trame()
+    assert t_nat.order == 1
+    assert len(t_nat.h_plus) == 1
+    assert t_nat.h_plus[0].kind == "universel"
 
+    # 3. Trame du constructeur List(Y) du lambda-calcul du 2e ordre (Diagramme 29)
+    t_list = LogicTrames.list_trame()
+    assert t_list.order == 1
+    assert t_list.h_plus[0].name == "h_list"
+
+def test_lair_patchwork_zigzags_and_c_connections():
+    # Construction d'un Patchwork de degré 1 sur un objet S
+    S = Object("S")
+    sk_S = Sketch({S}, {identity(S)}, [(identity(S), identity(S))], composition=lambda a, b: a)
+    pw_0 = Patchwork(support=sk_S)
+
+    id_S_func = Functor(sk_S, sk_S, {S: S}, {identity(S): identity(S)})
+    tri = PatchworkTriangle(pw_0, id_S_func, id_S_func, id_S_func, pw_0)
+
+    # Cône de patchwork d'indexation I : i1 --u--> i2 (2 opposants Omega_1, Omega_2 reliés par transition tau_u)
     I1, I2 = Object("i1"), Object("i2")
-    disc = CompositiveGraph({I1, I2}, {identity(I1), identity(I2)})
-    base_f = Functor(disc, sk, {I1: Z, I2: X}, {identity(I1): identity(Z), identity(I2): identity(X)})
-    sk.cones = (Cone(ZX, base_f, {I1: p1, I2: p2}),)
+    u_idx = Arrow(I1, "u", I2)
+    idx_g = CompositiveGraph({I1, I2}, {identity(I1), identity(I2), u_idx})
 
-    trame = Trame(sk, exponentials=(ExponentialSpec(Z, Y, X, ZX, app),))
+    # Opposant 1 : (S, f1 : S -> S) ; Opposant 2 : (S, f2 : S -> S)
+    f1 = Arrow(S, "f1", S)
+    o1, a1, p1, c1 = GraphBuilder({S}, {f1}, equations=[((f1, f1), (f1,))], max_depth=1).build()
+    sk_opp1 = Sketch(o1, a1, p1, composition=c1)
+    pw_opp1 = Patchwork(support=sk_opp1)
 
-    el_X = (0, 1)
-    el_Y = ("a", "b")
-    el_Z = (("a", "a"), ("a", "b"), ("b", "a"), ("b", "b"))
-    el_ZX = tuple((z, x) for z in el_Z for x in el_X)
+    f2 = Arrow(S, "f2", S)
+    o2, a2, p2, c2 = GraphBuilder({S}, {f2}, equations=[((f2, f2), (f2,))], max_depth=1).build()
+    sk_opp2 = Sketch(o2, a2, p2, composition=c2)
+    pw_opp2 = Patchwork(support=sk_opp2)
 
-    m_exp = SetModel(
-        sk,
-        sets={X: el_X, Y: el_Y, Z: el_Z, ZX: el_ZX},
-        funcs={
-            identity(X): {x: x for x in el_X},
-            identity(Y): {y: y for y in el_Y},
-            identity(Z): {z: z for z in el_Z},
-            identity(ZX): {zx: zx for zx in el_ZX},
-            p1: {zx: zx[0] for zx in el_ZX},
-            p2: {zx: zx[1] for zx in el_ZX},
-            app: {zx: zx[0][zx[1]] for zx in el_ZX},
-        },
+    pi1 = Functor(sk_S, sk_opp1, {S: S}, {identity(S): identity(S)})
+    pi2 = Functor(sk_S, sk_opp2, {S: S}, {identity(S): identity(S)})
+    tau_u = Functor(sk_opp1, sk_opp2, {S: S}, {identity(S): identity(S), f1: f2})
+
+    cone = PatchworkCone(
+        index=idx_g,
+        summit=pw_0,
+        projections={I1: pi1, I2: pi2},
+        opponents={I1: pw_opp1, I2: pw_opp2},
+        transitions={u_idx: tau_u},
     )
-    assert trame.validate_model(m_exp) is True
+    fig = PatchworkFigure(triangle=tri, edge_functor=id_S_func, cone=cone)
+    pw_1 = Patchwork(support=sk_S, figures=(fig,))
+    assert pw_1.degree == 1
 
-    # 2. Patchwork & StandardTransformation (morphisme lax préservant un préordre <=)
-    pw = Patchwork(support=sk)
-    assert pw.support is sk
+    # Modèle sur S = {0, 1}
+    m_S = SetModel(sk_S, {S: (0, 1)}, {identity(S): {0: 0, 1: 1}})
+    # Deux C-factorisations compatibles via tau_u (m_opp2 o tau_u == m_opp1)
+    m_opp1 = SetModel(sk_opp1, {S: (0, 1)}, {identity(S): {0: 0, 1: 1}, f1: {0: 0, 1: 0}})
+    m_opp2 = SetModel(sk_opp2, {S: (0, 1)}, {identity(S): {0: 0, 1: 1}, f2: {0: 0, 1: 0}})
 
-    st = StandardTransformation(
-        dom=m_exp,
-        cod=m_exp,
-        components={o: (lambda v: v) for o in sk.objects},
-        weakening_rel=lambda _obj, a, b: a <= b,
-    )
-    assert st.dom is m_exp
+    assert pw_1.validate_model(m_S, opponent_models={I1: [m_opp1], I2: [m_opp2]}) is True
+
+    # Si m_opp2 ne commute pas avec tau_u, la C-connexion en zigzag échoue !
+    m_opp2_bad = SetModel(sk_opp2, {S: (0, 1)}, {identity(S): {0: 0, 1: 1}, f2: {0: 1, 1: 1}})
+    with pytest.raises(ValueError, match="C-connectées par zigzag"):
+        pw_1.validate_model(m_S, opponent_models={I1: [m_opp1], I2: [m_opp2_bad]})

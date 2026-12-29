@@ -10,10 +10,12 @@ from isi_sketch import (
     And,
     CategoricalGuardrail,
     EqPath,
-    ExponentialSpec,
     ForAll,
+    LogicTrames,
     Patchwork,
-    StandardTransformation,
+    PatchworkCone,
+    PatchworkFigure,
+    PatchworkTriangle,
     SurjectiveCover,
     Trame,
     UniqueKey,
@@ -451,32 +453,41 @@ def run_demo() -> None:
     f_graph = functor_graph([F_id], [(F_id, F_id, "id_F", {U: identity(U), V: identity(V)})], g_edge)
     print(f"Produits tensoriels de Lair : creux={len(t_sq.arrows)}, plein={len(t_full.arrows)}, cartésien={len(t_cart.arrows)} flèches | Fonc(G,G)={len(f_graph.objects)} objet.")
 
-    # 9C. Trames d'ordre supérieur (objet exponentiel Y^X) & Patchworks (C. Lair, Diagrammes 18 & 29)
-    X_o, Y_o, Z_o, ZX_o = Object("X"), Object("Y"), Object("Z"), Object("ZxX")
-    p1_e, p2_e, app_e = Arrow(ZX_o, "p1", Z_o), Arrow(ZX_o, "p2", X_o), Arrow(ZX_o, "app", Y_o)
-    e_objs, e_arrs, e_pairs, e_comp = GraphBuilder({X_o, Y_o, Z_o, ZX_o}, {p1_e, p2_e, app_e}, max_depth=1).build()
-    exp_sk = Sketch(e_objs, e_arrs, e_pairs, composition=e_comp)
-    I1_e, I2_e = Object("i1"), Object("i2")
-    disc_e = CompositiveGraph({I1_e, I2_e}, {identity(I1_e), identity(I2_e)})
-    exp_sk.cones = (Cone(ZX_o, Functor(disc_e, exp_sk, {I1_e: Z_o, I2_e: X_o}, {identity(I1_e): identity(Z_o), identity(I2_e): identity(X_o)}), {I1_e: p1_e, I2_e: p2_e}),)
-    trame = Trame(exp_sk, exponentials=(ExponentialSpec(Z_o, Y_o, X_o, ZX_o, app_e),))
-    el_X, el_Y = (0, 1), ("a", "b")
-    el_Z = (("a", "a"), ("a", "b"), ("b", "a"), ("b", "b"))
-    el_ZX = tuple((z, x) for z in el_Z for x in el_X)
-    m_exp = SetModel(
-        exp_sk,
-        {X_o: el_X, Y_o: el_Y, Z_o: el_Z, ZX_o: el_ZX},
-        {
-            identity(X_o): {x: x for x in el_X}, identity(Y_o): {y: y for y in el_Y},
-            identity(Z_o): {z: z for z in el_Z}, identity(ZX_o): {zx: zx for zx in el_ZX},
-            p1_e: {zx: zx[0] for zx in el_ZX}, p2_e: {zx: zx[1] for zx in el_ZX},
-            app_e: {zx: zx[0][zx[1]] for zx in el_ZX},
-        },
-    )
-    assert trame.validate_model(m_exp) is True
-    pw = Patchwork(support=exp_sk)
-    st = StandardTransformation(m_exp, m_exp, {o: (lambda v: v) for o in exp_sk.objects}, lambda _o, a, b: a <= b)
-    print(f"Trame exponentielle |Y^X|={len(m_exp.sets[Z_o])} et Patchwork/StandardTransformation validés !")
+    # 9C. Trames récursives d'ordre n (C. Lair, Diagrammes 18) : opérations logiques isolées sans topos
+    t_neg = LogicTrames.negation_trame()
+    t_nat = LogicTrames.nat_trame()
+    t_list = LogicTrames.list_trame()
+    print(f"Trames récursives (ordre {t_neg.order}) : négation autonome (H-), entiers Nat (H+), List(Y) du 2e ordre (H+).")
+
+    # 9D. Patchworks de degré n & C-connexions en zigzag (C. Lair, Diagrammes 29)
+    S_pw = Object("S")
+    sk_S = Sketch({S_pw}, {identity(S_pw)}, [(identity(S_pw), identity(S_pw))], composition=lambda a, b: a)
+    pw_0 = Patchwork(support=sk_S)
+    id_S_fn = Functor(sk_S, sk_S, {S_pw: S_pw}, {identity(S_pw): identity(S_pw)})
+    tri_pw = PatchworkTriangle(pw_0, id_S_fn, id_S_fn, id_S_fn, pw_0)
+
+    I1_p, I2_p = Object("i1"), Object("i2")
+    u_idx = Arrow(I1_p, "u", I2_p)
+    idx_pw = CompositiveGraph({I1_p, I2_p}, {identity(I1_p), identity(I2_p), u_idx})
+
+    f1_p, f2_p = Arrow(S_pw, "f1", S_pw), Arrow(S_pw, "f2", S_pw)
+    o1, a1, p1, c1 = GraphBuilder({S_pw}, {f1_p}, equations=[((f1_p, f1_p), (f1_p,))], max_depth=1).build()
+    o2, a2, p2, c2 = GraphBuilder({S_pw}, {f2_p}, equations=[((f2_p, f2_p), (f2_p,))], max_depth=1).build()
+    sk_opp1, sk_opp2 = Sketch(o1, a1, p1, composition=c1), Sketch(o2, a2, p2, composition=c2)
+    pw_opp1, pw_opp2 = Patchwork(support=sk_opp1), Patchwork(support=sk_opp2)
+
+    pi1_p = Functor(sk_S, sk_opp1, {S_pw: S_pw}, {identity(S_pw): identity(S_pw)})
+    pi2_p = Functor(sk_S, sk_opp2, {S_pw: S_pw}, {identity(S_pw): identity(S_pw)})
+    tau_u = Functor(sk_opp1, sk_opp2, {S_pw: S_pw}, {identity(S_pw): identity(S_pw), f1_p: f2_p})
+
+    cone_pw = PatchworkCone(idx_pw, pw_0, {I1_p: pi1_p, I2_p: pi2_p}, {I1_p: pw_opp1, I2_p: pw_opp2}, {u_idx: tau_u})
+    pw_1 = Patchwork(support=sk_S, figures=(PatchworkFigure(tri_pw, id_S_fn, cone_pw),))
+
+    m_S = SetModel(sk_S, {S_pw: (0, 1)}, {identity(S_pw): {0: 0, 1: 1}})
+    m_opp1 = SetModel(sk_opp1, {S_pw: (0, 1)}, {identity(S_pw): {0: 0, 1: 1}, f1_p: {0: 0, 1: 0}})
+    m_opp2 = SetModel(sk_opp2, {S_pw: (0, 1)}, {identity(S_pw): {0: 0, 1: 1}, f2_p: {0: 0, 1: 0}})
+    assert pw_1.validate_model(m_S, opponent_models={I1_p: [m_opp1], I2_p: [m_opp2]}) is True
+    print(f"Patchwork de degré {pw_1.degree} validé par C-factorisations et C-connexion en zigzag !")
 
     print("\nTous les chapitres ont réussi ! Rapports HTML générés dans ./demo_outputs/")
 

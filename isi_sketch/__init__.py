@@ -90,4 +90,5 @@ __all__ = [
 from .families import ProjectiveFamily, InductiveFamily, ExtendedSketch
 from .logic import Formula, EqPath, UniqueKey, SurjectiveCover, And, ForAll, syntaxize_theory, semantize_sketch
 from .tensor import tensor_square, tensor_full, tensor_cartesian, functor_graph
-from .trames import ExponentialSpec, Trame, PatchworkFigure, Patchwork, StandardTransformation
+from .trames import Trame, TrameMorphism, ProlongementSpec, LogicTrames
+from .patchworks import Patchwork, PatchworkFigure, PatchworkTriangle, PatchworkCone

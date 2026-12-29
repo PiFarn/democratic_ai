@@ -1,19 +1,20 @@
-# `isi_sketch` — Théorie des Esquisses, Logique Catégorique & IA Neuro-Symbolique
+# `isi_sketch` (`lair_sketch`) — Esquisses, Trames, Patchworks & IA Neuro-Symbolique
 
-`isi_sketch` est une bibliothèque Python dédiée à la **théorie des esquisses d'Ehresmann et Christian Lair**, à la correspondance **Logique du Premier Ordre ↔ Esquisses** (A. Molinier), aux **bases de données catégoriques** (D. Spivak) et aux **guardrails neuro-symboliques pour l'IA**.
+`isi_sketch` est une bibliothèque Python dédiée aux fondements catégoriques développés par **Charles Ehresmann**, **Christian Lair** (*graphes à composition, esquisses, systèmes tensoriels/enrichis, trames et patchworks*) et **Alain Molinier** (*correspondance logique du premier ordre ↔ esquisses*), étendue aux **bases de données catégoriques** (D. Spivak) et aux **guardrails neuro-symboliques pour l'IA**.
 
 ## Architecture & Modules
 
-* **Noyau optimisé (`core.py`)** : Graphes à composition (`CompositiveGraph`), saturation par classes de chemins (`GraphBuilder`), foncteurs, cônes limites (`Cone`), cocônes colimites (`Cocone`) et validation de modèles dans \(\mathbf{Set}\) (`SetModel`).
-* **Modèles infinis & Catégorie \(\mathbf{Mod}(\mathcal{S}, \mathbf{Set})\) (`lazy.py`)** : Ensembles infinis et générateurs (`LazySetModel`), déduction automatique des produits (`from_generators`) et composition de transformations naturelles (`SetModelMorphism`).
+* **Noyau optimisé (`core.py`)** : Graphes à composition (`CompositiveGraph`), saturation par classes de chemins (`GraphBuilder`), foncteurs, cônes limites (`Cone`), cocônes colimites (`Cocone`) et validation de modèles dans $\mathbf{Set}$ (`SetModel`).
+* **Modèles infinis & Catégorie $\mathbf{Mod}(\mathcal{S}, \mathbf{Set})$ (`lazy.py`)** : Ensembles infinis et générateurs (`LazySetModel`), déduction automatique des produits (`from_generators`) et composition de transformations naturelles (`SetModelMorphism`).
 * **Bibliothèque standard & Visualisation (`library.py`)** : Esquisses et constructeurs prêts à l'emploi (`group`, `category`, `ring`), détection d'isomorphismes (`find_isomorphism`) et tableaux de bord HTML/SVG autonomes.
 * **Modèles libres (`free.py`)** : Construction par point fixe et congruence du modèle initial engendré par générateurs et relations (`FreeModelBuilder`).
-* **Bases de données catégoriques (`cql.py`)** : Schémas relationnels (`RelationalSchema`), intégrité référentielle, triplet complet des migrations adjointes (\(\Sigma_F \dashv \Delta_F \dashv \Pi_F\)) et rapports HTML comparatifs (`export_migration_report`).
+* **Bases de données catégoriques (`cql.py`)** : Schémas relationnels (`RelationalSchema`), intégrité référentielle, triplet complet des migrations adjointes ($\Sigma_F \dashv \Delta_F \dashv \Pi_F$) et rapports HTML comparatifs (`export_migration_report`).
 * **IA Neuro-Symbolique & Guardrails (`guardrail.py`)** : Vérificateur anti-hallucination (`CategoricalGuardrail`) validant les sorties structurées d'un LLM contre les invariants d'une esquisse avec boucle d'auto-correction (`refine_loop`).
-* **Familles monomorphes/épimorphes & Purification (`families.py`)** : Contraintes d'unicité (`ProjectiveFamily`), de couverture (`InductiveFamily`) et purification automatique \(\mathbb{E} \mapsto \mathrm{Pure}(\mathbb{E})\) en produits fibrés.
-* **Compilateur Logique du 1er Ordre (`logic.py`)** : Syntaxisation (`syntaxize_theory`) d'axiomes logiques (\(\forall, \land, =, \text{UniqueKey}, \text{SurjectiveCover}\)) en esquisses et sémantisation inverse (`semantize_sketch`).
-* **Produits tensoriels & Graphes de foncteurs (`tensor.py`)** : Produits creux (`tensor_square`), plein (`tensor_full`), cartésien (`tensor_cartesian`) et catégorie des foncteurs \(\mathbf{Fonc}(\mathcal{G}, \mathcal{C})\) (`functor_graph`) de C. Lair.
-* **Trames & Patchworks (`trames.py`)** : Objets exponentiels \(Y^X\) (`Trame`, `ExponentialSpec`), figures attachées (`Patchwork`) et transformations souples conformes à un standard (`StandardTransformation`).
+* **Familles monomorphes/épimorphes & Purification (`families.py`)** : Contraintes d'unicité (`ProjectiveFamily`), de couverture (`InductiveFamily`) et purification automatique $\mathbb{E} \mapsto \mathrm{Pure}(\mathbb{E})$ en produits fibrés (Molinier, Chap. 3).
+* **Compilateur Logique du 1er Ordre (`logic.py`)** : Syntaxisation (`syntaxize_theory`) d'axiomes logiques ($\forall, \land, =, \text{UniqueKey}, \text{SurjectiveCover}$) en esquisses et sémantisation inverse (`semantize_sketch`) (Molinier, Chap. 5 & 6).
+* **Produits tensoriels & Graphes de foncteurs (`tensor.py`)** : Produits creux (`tensor_square`), plein (`tensor_full`), cartésien (`tensor_cartesian`) et catégorie des foncteurs $\mathbf{Fonc}(\mathcal{G}, \mathcal{C})$ (`functor_graph`) (C. Lair, *Diagrammes* 43-44 & 47-48).
+* **Trames récursives d'ordre $n$ (`trames.py`)** : Prolongements universels ($\mathbf{H}^+$) et co-universels ($\mathbf{H}^-$) isolant chaque opération logique ou constructeur de type sans topos ni classificateur $\Omega$ : négation autonome (`negation_trame`), entiers naturels (`nat_trame`), et types inductifs $\lambda$-calcul 2ᵉ ordre (`list_trame`) (C. Lair, *Diagrammes* 18).
+* **Patchworks de degré $n$ (`patchworks.py`)** : Figures attachées $F = (T, \alpha, C)$ (`PatchworkTriangle`, `PatchworkCone`, `PatchworkFigure`) et validation des modèles par $C$-factorisations et $C$-connexions en zigzag (C. Lair, *Diagrammes* 29).
 * **Sérialisation JSON & CLI (`io.py`, `__main__.py`)** : Import/export JSON complet et interface en ligne de commande.
 
 ## Installation & Démonstration
@@ -22,7 +23,7 @@
 pip install --no-build-isolation -e .
 ```
 
-### Exécuter la suite complète de tests unitaires (18 tests)
+### Exécuter la suite complète de tests unitaires (19 tests)
 
 ```bash
 pytest -v
