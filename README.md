@@ -6,23 +6,26 @@
 
 ## Démarrage rapide pour développeurs (PC portable / sans GPU)
 
-### 1. Installation en 1 ligne (aucune dépendance lourde)
+### 1. Installation en 1 ligne (zéro dépendance externe)
 ```bash
 pip install --no-build-isolation git+https://github.com
 ```
 
-### 2. Lancer l'Architecte Code & Garde-fou Git (Page unique)
+### 2. Lancer l'Architecte Code & Garde-fou Git (`python -m isi_sketch ui`)
 ```bash
 python -m isi_sketch ui
 ```
-* **Avant de coder avec votre IA** : Copiez en 1 clic le **Contrat Architectural** (carte AST exacte des modules, dépendances autorisées et signatures publiques) pour cadrer `qwen2.5-coder`, Claude ou ChatGPT.
-* **Avant d'appliquer un code proposé par un LLM externe** : Collez le code dans le **Simulateur de Patch** pour vérifier qu'il n'introduit aucun cycle d'imports ni violation de couche.
-* **Après modification des fichiers** : L'outil compare l'esquisse actuelle à `git HEAD`, liste les **apports fonctionnels**, bloque le push en cas de rupture (avec un **Prompt de réparation** prêt à copier ou un **Rollback HEAD** en 1 clic), ou **Committe & Pousse sur GitHub** une fois validé.
+L'interface web locale (page unique dédiée) vous accompagne à chaque étape de vos sessions de développement assistées par IA :
 
-### 3. Activer le garde-fou automatique dans n'importe quel dépôt Git
+1. **Avant de coder avec votre IA** : Sélectionnez votre dépôt local ou parcourez n'importe quel dossier Python. Copiez en 1 clic le **Contrat Architectural** (carte AST exacte des modules, dépendances autorisées et signatures publiques) pour cadrer `qwen2.5-coder`, Claude ou ChatGPT.
+2. **Avant d'appliquer un code proposé par un LLM externe** : Parcourez le fichier cible (`.py`) ou collez le code dans le **Simulateur de Patch**. `isi_sketch` vérifie instantanément qu'il n'introduit aucun cycle d'imports ni violation de couche — et, en cas de rejet, génère des **solutions de refactoring** ainsi qu'un **Prompt d'aiguillage prêt à copier** pour que l'IA corrige le tir en conservant vos ajouts.
+3. **Après modification des fichiers (Garde-fou Git)** : L'outil compare l'esquisse actuelle à `git HEAD`, liste les **apports fonctionnels** (nouvelles classes/fonctions), bloque le push en cas de rupture (avec **Rollback HEAD** en 1 clic ou **Prompt de réparation**), ou **Committe & Pousse sur GitHub** une fois validé.
+4. **Génération automatique de tests (`pytest`)** : Produit un squelette de tests unitaires prêt à copier à partir des signatures publiques détectées par l'AST.
+
+### 3. Garde-fou automatique en ligne de commande & Hook Git
 ```bash
-python -m isi_sketch install-hook   # Installe .git/hooks/pre-push
-python -m isi_sketch guard          # Vérification CLI rapide (idéal pour agents Aider/Cline/CI)
+python -m isi_sketch install-hook   # Installe .git/hooks/pre-push pour bloquer tout push cassant l'architecture
+python -m isi_sketch guard          # Vérification CLI rapide (idéal pour agents Aider/Cline ou CI/CD)
 ```
 
 ---
