@@ -1,4 +1,4 @@
-from isi_sketch import MemoryEvolutiveSystem, Object, Pattern
+from democratic_ai import MemoryEvolutiveSystem, Object, Pattern
 
 def test_memory_evolutive_system_multiplicity_and_complexification():
     mes = MemoryEvolutiveSystem()

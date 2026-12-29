@@ -1,6 +1,6 @@
 # tests/test_io_and_cli.py
 
-from isi_sketch import (
+from democratic_ai import (
     StandardSketches,
     find_isomorphism,
     load_model_json,
@@ -8,8 +8,8 @@ from isi_sketch import (
     save_model_json,
     save_sketch_json,
 )
-from isi_sketch.__main__ import main as cli_main
-from isi_sketch.library import build_finite_group_model
+from democratic_ai.__main__ import main as cli_main
+from democratic_ai.library import build_finite_group_model
 
 
 def test_sketch_json_roundtrip(tmp_path):
@@ -92,7 +92,7 @@ def test_cli_end_to_end(tmp_path, capsys):
 
 
 def test_cli_migrate_command(tmp_path):
-    from isi_sketch import Functor, RelationalSchema, identity, save_functor_json, save_model_json
+    from democratic_ai import Functor, RelationalSchema, identity, save_functor_json, save_model_json
 
     s1 = RelationalSchema(entities=["Emp", "Intern"], types={}, arrows=[], max_depth=1)
     s2 = RelationalSchema(entities=["Staff"], types={}, arrows=[], max_depth=1)

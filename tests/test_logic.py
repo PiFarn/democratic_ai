@@ -1,4 +1,4 @@
-from isi_sketch.logic import (
+from democratic_ai.logic import (
     And,
     EqPath,
     ForAll,

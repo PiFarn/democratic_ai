@@ -105,7 +105,7 @@ def inspect_hardware_and_llm() -> HardwareProfile:
         "",
         "# Option B (Python pur avec llama-cpp-python, sans serveur externe) :",
         "pip install llama-cpp-python",
-        f"python -m isi_sketch setup-llm --download --dir ./models",
+        f"python -m democratic_ai setup-llm --download --dir ./models",
     ]
 
     return HardwareProfile(

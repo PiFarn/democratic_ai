@@ -1,5 +1,5 @@
 """
-Démonstration d'un agent IA neuro-symbolique anti-hallucination (isi_sketch).
+Démonstration d'un agent IA neuro-symbolique anti-hallucination (democratic_ai).
 Adaptable :
   - Local GGUF (CPU/iGPU léger) : python examples/ai_neuro_symbolic_agent.py --backend gguf --model ../isi_ia/isi_lair/models/qwen2.5-coder-1.5b-instruct-q4_k_m.gguf
   - Ollama / API OpenAI        : python examples/ai_neuro_symbolic_agent.py --backend openai --url http://localhost:11434/v1 --model qwen2.5-coder:1.5b
@@ -10,7 +10,7 @@ Adaptable :
 import argparse
 from pathlib import Path
 
-from isi_sketch import (
+from democratic_ai import (
     And,
     EqPath,
     ForAll,
@@ -22,7 +22,7 @@ from isi_sketch import (
     migrate_sigma,
     syntaxize_theory,
 )
-from isi_sketch.llm_agent import (
+from democratic_ai.llm_agent import (
     CertifiedKnowledgeExtractor,
     make_browser_cli_backend,
     make_llamacpp_backend,
@@ -62,7 +62,7 @@ def make_mock_llm():
     return generate
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Agent IA Neuro-Symbolique avec isi_sketch")
+    parser = argparse.ArgumentParser(description="Agent IA Neuro-Symbolique avec democratic_ai")
     parser.add_argument("--backend", choices=["mock", "gguf", "openai", "browser"], default="mock")
     parser.add_argument("--model", default="../isi_ia/isi_lair/models/qwen2.5-coder-1.5b-instruct-q4_k_m.gguf")
     parser.add_argument("--url", default="http://localhost:11434/v1")

@@ -401,6 +401,6 @@ def install_git_pre_push_hook(repo_dir: str = ".") -> str:
     if not hooks_dir.exists():
         raise FileNotFoundError(f"Dépôt Git introuvable dans {root}")
     hook_file = hooks_dir / "pre-push"
-    hook_file.write_text("#!/usr/bin/env sh\npython -m isi_sketch guard\n", encoding="utf-8")
+    hook_file.write_text("#!/usr/bin/env sh\npython -m democratic_ai guard\n", encoding="utf-8")
     hook_file.chmod(0o755)
     return f"Hook Git pre-push installé dans {hook_file}"

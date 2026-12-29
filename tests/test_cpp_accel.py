@@ -1,4 +1,4 @@
-from isi_sketch.cpp_accel import fast_saturate_paths, is_cpp_accel_available
+from democratic_ai.cpp_accel import fast_saturate_paths, is_cpp_accel_available
 
 def test_cpp_accelerator_path_congruence():
     # 0: id, 1: g, 2: g^2, 3: g^3, 4: g^4

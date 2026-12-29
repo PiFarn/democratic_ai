@@ -1,5 +1,5 @@
 import argparse
-from isi_sketch import (
+from democratic_ai import (
     And,
     CertifiedKnowledgeExtractor,
     EqPath,

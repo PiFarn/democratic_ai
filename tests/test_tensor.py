@@ -1,6 +1,6 @@
 import pytest
-from isi_sketch import Arrow, CompositiveGraph, Functor, GraphBuilder, Object, identity
-from isi_sketch.tensor import functor_graph, tensor_cartesian, tensor_full, tensor_square
+from democratic_ai import Arrow, CompositiveGraph, Functor, GraphBuilder, Object, identity
+from democratic_ai.tensor import functor_graph, tensor_cartesian, tensor_full, tensor_square
 
 def test_lair_tensor_products_and_functor_graph():
     A, B = Object("A"), Object("B")

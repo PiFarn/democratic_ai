@@ -1,4 +1,4 @@
-# isi_sketch/cql.py
+# democratic_ai/cql.py
 
 from __future__ import annotations
 from typing import Any, Iterable

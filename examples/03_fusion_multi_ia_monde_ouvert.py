@@ -1,4 +1,4 @@
-from isi_sketch import TrameOpenWorldReasoner, align_agents_via_patchwork
+from democratic_ai import TrameOpenWorldReasoner, align_agents_via_patchwork
 
 def main():
     ok = align_agents_via_patchwork(

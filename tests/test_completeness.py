@@ -1,4 +1,4 @@
-from isi_sketch import (
+from democratic_ai import (
     Arrow,
     Cocone,
     CompositiveGraph,
@@ -10,12 +10,12 @@ from isi_sketch import (
     Sketch,
     identity,
 )
-from isi_sketch.enriched import JEnrichedSystem, JTensorSystem
-from isi_sketch.families import ExtendedSketch
-from isi_sketch.logic import EqPath, ForAll, SurjectiveCover, UniqueKey, classify_theory, semantize_cocones
-from isi_sketch.patchworks import ComparisonProtocol, Patchwork, PatchworkMorphism, TransformationStandard
-from isi_sketch.prototypes import NaturalMetamorphosis, Propagator, generate_prototype
-from isi_sketch.trames import TrameSemantics
+from democratic_ai.enriched import JEnrichedSystem, JTensorSystem
+from democratic_ai.families import ExtendedSketch
+from democratic_ai.logic import EqPath, ForAll, SurjectiveCover, UniqueKey, classify_theory, semantize_cocones
+from democratic_ai.patchworks import ComparisonProtocol, Patchwork, PatchworkMorphism, TransformationStandard
+from democratic_ai.prototypes import NaturalMetamorphosis, Propagator, generate_prototype
+from democratic_ai.trames import TrameSemantics
 
 def test_propagators_and_generated_prototype():
     A, B, P, P1 = Object("A"), Object("B"), Object("P"), Object("P1")

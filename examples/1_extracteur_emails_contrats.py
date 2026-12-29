@@ -6,7 +6,7 @@ Usage :
   - ChatGPT / Claude / Gemini : python examples/1_extracteur_emails_contrats.py --backend browser
 """
 import argparse
-from isi_sketch import (
+from democratic_ai import (
     And, CertifiedKnowledgeExtractor, EqPath, ForAll, UniqueKey,
     make_browser_cli_backend, make_openai_compat_backend, syntaxize_theory,
 )

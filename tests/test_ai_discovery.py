@@ -1,4 +1,4 @@
-from isi_sketch import (
+from democratic_ai import (
     TrameOpenWorldReasoner,
     align_agents_via_patchwork,
     discover_sketch_from_data,
@@ -32,10 +32,10 @@ def test_patchwork_agent_alignment_and_trame_open_world():
     assert reasoner.query_universal_property(("p1", "p2"), {("e1", "p1"), ("e1", "p2"), ("e2", "p1")}) == ("e1",)
 
 def test_code_architect_ast_audit_and_plan_guardrail():
-    from isi_sketch.code_architect import audit_python_package, build_code_architecture_schema
-    from isi_sketch import CertifiedKnowledgeExtractor
+    from democratic_ai.code_architect import audit_python_package, build_code_architecture_schema
+    from democratic_ai import CertifiedKnowledgeExtractor
 
-    rep = audit_python_package("isi_sketch", forbidden_deps=[("core", "web_ui")])
+    rep = audit_python_package("democratic_ai", forbidden_deps=[("core", "web_ui")])
     assert rep.is_valid is True
     assert len(rep.modules) >= 15
 
@@ -48,7 +48,7 @@ def test_code_architect_ast_audit_and_plan_guardrail():
     assert ok_rep.is_valid is True
 
 def test_multilanguage_architecture_audit(tmp_path):
-    from isi_sketch.code_architect import audit_python_package
+    from democratic_ai.code_architect import audit_python_package
 
     # Projet C++ avec cycle d includes
     cpp_dir = tmp_path / "engine_cpp"
@@ -72,7 +72,7 @@ def test_multilanguage_architecture_audit(tmp_path):
     assert rep_rs.is_valid is True
 
 def test_multilanguage_architecture_audit(tmp_path):
-    from isi_sketch.code_architect import audit_python_package
+    from democratic_ai.code_architect import audit_python_package
 
     cpp_dir = tmp_path / "engine_cpp"
     cpp_dir.mkdir()

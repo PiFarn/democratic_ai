@@ -1,5 +1,5 @@
 """
-isi_sketch : Bibliothèque haute performance pour la théorie des esquisses d'Ehresmann,
+democratic_ai : Bibliothèque haute performance pour la théorie des esquisses d'Ehresmann,
 la saturation de graphes compositifs, la modélisation dans Set et les bases de données catégoriques.
 """
 

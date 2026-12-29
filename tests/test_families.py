@@ -1,6 +1,6 @@
 import pytest
-from isi_sketch import Arrow, GraphBuilder, Object, SetModel, Sketch, identity
-from isi_sketch.families import ExtendedSketch, InductiveFamily, ProjectiveFamily
+from democratic_ai import Arrow, GraphBuilder, Object, SetModel, Sketch, identity
+from democratic_ai.families import ExtendedSketch, InductiveFamily, ProjectiveFamily
 
 def test_mono_epi_families_and_purification():
     User, Email, Role = Object("User"), Object("Email"), Object("Role")

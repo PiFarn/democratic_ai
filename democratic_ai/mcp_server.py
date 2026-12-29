@@ -55,7 +55,7 @@ def handle_mcp_request(req: dict[str, Any]) -> dict[str, Any] | None:
         result = {
             "protocolVersion": "2024-11-05",
             "capabilities": {"tools": {}},
-            "serverInfo": {"name": "isi_sketch-mcp", "version": "1.0.0"},
+            "serverInfo": {"name": "democratic_ai-mcp", "version": "1.0.0"},
         }
         return {"jsonrpc": "2.0", "id": req_id, "result": result}
 

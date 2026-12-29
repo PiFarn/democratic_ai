@@ -1,12 +1,12 @@
 """
-Démonstration exhaustive de l'ensemble des fonctionnalités de `isi_sketch`.
+Démonstration exhaustive de l'ensemble des fonctionnalités de `democratic_ai`.
 Exécutable directement via `python demo.py` ou le bouton Run de votre éditeur.
 """
 
 from pathlib import Path
 import tempfile
 
-from isi_sketch import (
+from democratic_ai import (
     And,
     CategoricalGuardrail,
     EqPath,
@@ -64,8 +64,8 @@ from isi_sketch import (
     save_model_json,
     save_sketch_json,
 )
-from isi_sketch.__main__ import main as cli_main
-from isi_sketch.library import build_category_model, build_finite_group_model, build_finite_ring_model
+from democratic_ai.__main__ import main as cli_main
+from democratic_ai.library import build_category_model, build_finite_group_model, build_finite_ring_model
 
 
 def section(title: str) -> None:

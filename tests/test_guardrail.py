@@ -1,4 +1,4 @@
-from isi_sketch import CategoricalGuardrail, RelationalSchema
+from democratic_ai import CategoricalGuardrail, RelationalSchema
 
 def test_categorical_guardrail_self_refine():
     # Schéma métier : Contrat -> Devise, Facture -> Contrat, Facture -> Devise
@@ -48,7 +48,7 @@ def test_categorical_guardrail_self_refine():
     assert "HALLUCINATION DÉTECTÉE" in attempts[1]
 
 def test_certified_knowledge_extractor_normalization_and_refine():
-    from isi_sketch import And, CertifiedKnowledgeExtractor, EqPath, ForAll, UniqueKey, syntaxize_theory
+    from democratic_ai import And, CertifiedKnowledgeExtractor, EqPath, ForAll, UniqueKey, syntaxize_theory
 
     axioms = [
         ForAll(

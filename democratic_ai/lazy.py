@@ -1,4 +1,4 @@
-# isi_sketch/lazy.py
+# democratic_ai/lazy.py
 
 from __future__ import annotations
 from dataclasses import dataclass, field

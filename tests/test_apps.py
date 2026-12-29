@@ -1,4 +1,4 @@
-from isi_sketch import auditer_factures, fusionner_listes_csv, verifier_planning
+from democratic_ai import auditer_factures, fusionner_listes_csv, verifier_planning
 
 def test_everyday_user_apps(tmp_path):
     # 1. Audit de contrats & factures
@@ -32,7 +32,7 @@ def test_everyday_user_apps(tmp_path):
     assert verifier_planning([{"id": "A", "apres": "B"}, {"id": "B", "apres": "A"}]).ok is False
 
 def test_fusion_csv_excel_semicolon():
-    from isi_sketch.apps import fusionner_textes_csv
+    from democratic_ai.apps import fusionner_textes_csv
 
     csv1 = "email;nom;tel\nalice@test.fr;Alice;0600000000\n"
     csv2 = "email;ville\nalice@test.fr;Meudon\nbob@test.fr;Paris\n"

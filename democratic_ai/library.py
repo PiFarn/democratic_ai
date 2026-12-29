@@ -1,4 +1,4 @@
-# isi_sketch/library.py
+# democratic_ai/library.py
 
 from typing import Any
 

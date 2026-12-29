@@ -1,8 +1,8 @@
-# tests/test_isi_sketch.py
+# tests/test_democratic_ai.py
 
 import pytest
 
-from isi_sketch import (
+from democratic_ai import (
     Arrow,
     Cocone,
     CompositiveGraph,
@@ -19,7 +19,7 @@ from isi_sketch import (
     find_isomorphism,
     identity,
 )
-from isi_sketch.library import build_category_model, build_finite_group_model
+from democratic_ai.library import build_category_model, build_finite_group_model
 
 
 def test_graph_builder_saturation():

@@ -3,7 +3,7 @@ Exemple 3 : Éviter que l'IA n'invente des réponses quand l'info manque (Monde 
 Utilise les Trames de C. Lair (Diagrammes 18) : sépare strictement Vrai, Faux et Inconnu.
 Usage : python examples/3_raisonnement_monde_ouvert.py
 """
-from isi_sketch import TrameOpenWorldReasoner
+from democratic_ai import TrameOpenWorldReasoner
 
 def main():
     # Univers des dossiers extraits d'un lot de PDF par un LLM

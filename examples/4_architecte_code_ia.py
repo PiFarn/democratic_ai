@@ -1,14 +1,14 @@
 """
 Exemple 4 (Spécial Développeur) :
-1. Audite l'architecture réelle du package `isi_sketch` (détection de cycles d'imports & violations de couches).
+1. Audite l'architecture réelle du package `democratic_ai` (détection de cycles d'imports & violations de couches).
 2. Valide un plan de création de fonctionnalité/tests généré par `qwen2.5-coder` avant écriture du code.
 Usage :
   python examples/4_architecte_code_ia.py --backend mock
   python examples/4_architecte_code_ia.py --backend local --model qwen2.5-coder-1.5b-instruct
 """
 import argparse
-from isi_sketch import CertifiedKnowledgeExtractor, make_openai_compat_backend
-from isi_sketch.code_architect import audit_python_package, build_code_architecture_schema
+from democratic_ai import CertifiedKnowledgeExtractor, make_openai_compat_backend
+from democratic_ai.code_architect import audit_python_package, build_code_architecture_schema
 
 SPEC_DEV = """
 On veut ajouter la fonctionnalité 'export_svg' dans le module 'library'.
@@ -29,12 +29,12 @@ def main():
     parser.add_argument("--model", default="qwen2.5-coder-1.5b-instruct")
     args = parser.parse_args()
 
-    # 1. Audit réel du code source de isi_sketch
+    # 1. Audit réel du code source de democratic_ai
     arch = audit_python_package(
-        "isi_sketch",
+        "democratic_ai",
         forbidden_deps=[("core", "web_ui"), ("core", "llm_agent"), ("logic", "web_ui")],
     )
-    print(f"=== 1. AUDIT ARCHITECTURAL DE isi_sketch ({len(arch.modules)} modules, {len(arch.imports)} imports) ===")
+    print(f"=== 1. AUDIT ARCHITECTURAL DE democratic_ai ({len(arch.modules)} modules, {len(arch.imports)} imports) ===")
     print("Architecture saine (0 cycle, 0 violation de couche) :", arch.is_valid)
 
     # 2. Validation d'un plan de développement IA avec qwen2.5-coder

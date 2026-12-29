@@ -1,5 +1,5 @@
 import pytest
-from isi_sketch import (
+from democratic_ai import (
     Arrow,
     CompositiveGraph,
     Functor,
@@ -9,8 +9,8 @@ from isi_sketch import (
     Sketch,
     identity,
 )
-from isi_sketch.families import ExtendedSketch, InductiveFamily, ProjectiveFamily
-from isi_sketch.patchworks import (
+from democratic_ai.families import ExtendedSketch, InductiveFamily, ProjectiveFamily
+from democratic_ai.patchworks import (
     Patchwork,
     PatchworkCone,
     PatchworkFigure,
@@ -18,8 +18,8 @@ from isi_sketch.patchworks import (
     PatchworkTriangle,
     transform_figure,
 )
-from isi_sketch.tensor import tensor_full_functors, tensor_square_functors
-from isi_sketch.trames import LogicTrames, TrameSystem
+from democratic_ai.tensor import tensor_full_functors, tensor_square_functors
+from democratic_ai.trames import LogicTrames, TrameSystem
 
 def test_duality_and_tensor_functors():
     A, B = Object("A"), Object("B")

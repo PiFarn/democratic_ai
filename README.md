@@ -5,17 +5,17 @@
 ## Quick Start for Developers (Laptops / No GPU)
 
 1. **Install in one line**: `pip install git+https://github.com`
-2. **Launch the Web UI**: `python -m isi_sketch ui`
+2. **Launch the Web UI**: `python -m democratic_ai ui`
    * **Before coding**: Copy the exact AST **Architectural Contract** to guide your LLM.
    * **Before saving files**: Test LLM code in the **Patch Simulator** to block import cycles and get instant repair prompts.
    * **After editing**: Compare against `git HEAD`, generate `pytest` scaffolds, rollback, or commit & push safely.
-3. **CLI & Git Hook**: Run `python -m isi_sketch install-hook` to block broken pushes automatically, or `python -m isi_sketch guard` in CI.
+3. **CLI & Git Hook**: Run `python -m democratic_ai install-hook` to block broken pushes automatically, or `python -m democratic_ai guard` in CI.
 
 ## Daily Workflow Guide
 
-1. **One-time Setup**: Run `python -m isi_sketch setup-llm` to inspect RAM/CPU/GPU and install an optimal lightweight local LLM.
-2. **Browser LLMs (ChatGPT, Claude, Gemini)**: Use `python -m isi_sketch ui` to copy the architectural contract, simulate patches before writing, and verify diffs against `git HEAD`.
-3. **IDE Agents (VS Code, Cline, Continue, Claude Desktop)**: Configure the stdio MCP server (`python -m isi_sketch mcp`) so your agent automatically calls `audit_architecture`, `simulate_patch`, and `git_guard`.
+1. **One-time Setup**: Run `python -m democratic_ai setup-llm` to inspect RAM/CPU/GPU and install an optimal lightweight local LLM.
+2. **Browser LLMs (ChatGPT, Claude, Gemini)**: Use `python -m democratic_ai ui` to copy the architectural contract, simulate patches before writing, and verify diffs against `git HEAD`.
+3. **IDE Agents (VS Code, Cline, Continue, Claude Desktop)**: Configure the stdio MCP server (`python -m democratic_ai mcp`) so your agent automatically calls `audit_architecture`, `simulate_patch`, and `git_guard`.
 
 ## Core Architecture (v1.0.0)
 

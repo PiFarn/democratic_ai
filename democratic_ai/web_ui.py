@@ -26,7 +26,7 @@ HTML_ARCHITECT = r"""<!DOCTYPE html>
 <html lang="fr">
 <head>
   <meta charset="utf-8">
-  <title>isi_sketch — Architecte Code & Garde-fou Git</title>
+  <title>democratic_ai — Architecte Code & Garde-fou Git</title>
   <style>
     body { font-family: system-ui, -apple-system, sans-serif; max-width: 1080px; margin: 20px auto; padding: 0 18px; background: #f1f5f9; color: #1e293b; }
     header { background: linear-gradient(135deg, #0f172a, #1d4ed8); color: white; padding: 18px 24px; border-radius: 14px; margin-bottom: 18px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; }
@@ -55,7 +55,7 @@ HTML_ARCHITECT = r"""<!DOCTYPE html>
 <body>
   <header>
     <div>
-      <h1>isi_sketch — Architecte Code & Garde-fou Git</h1>
+      <h1>democratic_ai — Architecte Code & Garde-fou Git</h1>
       <p>Vérification structurelle (AST + Esquisses) avant/après génération IA, Diff des apports & Push Git sécurisé</p>
     </div>
     <nav class="nav-links">
@@ -368,7 +368,7 @@ HTML_SECONDARY = r"""<!DOCTYPE html>
 <html lang="fr">
 <head>
   <meta charset="utf-8">
-  <title>isi_sketch — Outils Complémentaires</title>
+  <title>democratic_ai — Outils Complémentaires</title>
   <style>
     body { font-family: system-ui, -apple-system, sans-serif; max-width: 980px; margin: 20px auto; padding: 0 18px; background: #f1f5f9; color: #1e293b; }
     header { background: linear-gradient(135deg, #0f172a, #1d4ed8); color: white; padding: 18px 24px; border-radius: 14px; margin-bottom: 18px; display: flex; justify-content: space-between; align-items: center; }
@@ -383,7 +383,7 @@ HTML_SECONDARY = r"""<!DOCTYPE html>
 </head>
 <body>
   <header>
-    <div><h1 style="margin:0; font-size:20px;">isi_sketch — __TITLE__</h1></div>
+    <div><h1 style="margin:0; font-size:20px;">democratic_ai — __TITLE__</h1></div>
     <nav class="nav-links">
       <a href="/?mode=architect">Architecte Code & Git</a>
       <a href="/?mode=math" class="__ACT_MATH__">Labo Esquisses</a>
@@ -498,7 +498,7 @@ class _AppHandler(BaseHTTPRequestHandler):
 def launch_web_ui(port: int = 8500, mode: str = "architect", open_browser: bool = True) -> None:
     server = HTTPServer(("127.0.0.1", port), _AppHandler)
     url = f"http://127.0.0.1:{port}/?mode={mode}"
-    print(f"Interface Web isi_sketch ({mode}) démarrée sur {url} (Ctrl+C pour quitter)")
+    print(f"Interface Web democratic_ai ({mode}) démarrée sur {url} (Ctrl+C pour quitter)")
     if open_browser:
         webbrowser.open(url)
     server.serve_forever()

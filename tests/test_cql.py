@@ -1,8 +1,8 @@
 # tests/test_cql.py
 import pytest
 
-from isi_sketch import Functor, identity
-from isi_sketch.cql import RelationalSchema, migrate_pullback
+from democratic_ai import Functor, identity
+from democratic_ai.cql import RelationalSchema, migrate_pullback
 
 
 def test_spivak_database_integrity_and_migration():
@@ -75,7 +75,7 @@ def test_spivak_database_integrity_and_migration():
 
 
 def test_adjoint_migrations_sigma_and_pi():
-    from isi_sketch.cql import migrate_pi, migrate_sigma
+    from democratic_ai.cql import migrate_pi, migrate_sigma
 
     # 1. Test de Sigma_F (Colimite : fusion de deux tables Emp et Intern en Staff)
     src_schema = RelationalSchema(
@@ -177,7 +177,7 @@ def test_adjoint_migrations_sigma_and_pi():
 
 
 def test_migration_html_report(tmp_path):
-    from isi_sketch import RelationalSchema, export_migration_report, migrate_sigma
+    from democratic_ai import RelationalSchema, export_migration_report, migrate_sigma
 
     s1 = RelationalSchema(entities=["A"], types={}, arrows=[], max_depth=1)
     s2 = RelationalSchema(entities=["B"], types={}, arrows=[], max_depth=1)

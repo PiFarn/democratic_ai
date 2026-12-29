@@ -2,7 +2,7 @@
 Exemple 2 : Découvrir les règles cachées d'un fichier brut et fusionner les résultats de 2 IA.
 Usage : python examples/2_decouverte_patterns_et_fusion_ia.py
 """
-from isi_sketch import (
+from democratic_ai import (
     Functor,
     RelationalSchema,
     align_agents_via_patchwork,

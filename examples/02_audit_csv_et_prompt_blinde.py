@@ -1,4 +1,4 @@
-from isi_sketch import CertifiedKnowledgeExtractor, discover_sketch_from_data
+from democratic_ai import CertifiedKnowledgeExtractor, discover_sketch_from_data
 
 def main():
     donnees_brutes = [

@@ -14,7 +14,7 @@ from .library import StandardSketches, export_isomorphism_comparison, find_isomo
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        prog="python -m isi_sketch",
+        prog="python -m democratic_ai",
         description="Outil en ligne de commande pour manipuler, valider et visualiser des esquisses catégoriques.",
     )
     sub = parser.add_subparsers(dest="command", required=True)
@@ -88,10 +88,10 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "guard":
             diff = compare_with_git_head(args.repo, forbidden_deps=[("core", "web_ui"), ("core", "llm_agent"), ("logic", "web_ui")])
             if not diff.is_safe_to_push:
-                print("[isi_sketch GUARD] RUPTURE ARCHITECTURALE DÉTECTÉE :")
+                print("[democratic_ai GUARD] RUPTURE ARCHITECTURALE DÉTECTÉE :")
                 print(diff.repair_prompt)
                 return 1
-            print(f"[isi_sketch GUARD] Architecture saine sur {diff.branch} ({len(diff.modified_files)} fichier(s) modifié(s)).")
+            print(f"[democratic_ai GUARD] Architecture saine sur {diff.branch} ({len(diff.modified_files)} fichier(s) modifié(s)).")
             return 0
         elif args.command == "install-hook":
             print(install_git_pre_push_hook(args.repo))

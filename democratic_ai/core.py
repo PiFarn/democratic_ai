@@ -1,4 +1,4 @@
-# isi_sketch/core.py
+# democratic_ai/core.py
 
 from __future__ import annotations
 from dataclasses import dataclass, field
