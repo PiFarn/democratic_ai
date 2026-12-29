@@ -4,6 +4,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 import webbrowser
 
+from .agent_orchestrator import InteractiveConeClarifier, PatchworkWebSynthesizer, SketchGuidedCoder
 from .ai_discovery import TrameOpenWorldReasoner, align_agents_via_patchwork, discover_sketch_from_data
 from .apps import auditer_factures, fusionner_textes_csv, verifier_planning
 from .code_architect import (
@@ -311,6 +312,28 @@ HTML_ARCHITECT = r"""<!DOCTYPE html>
       refreshAll();
     }
 
+    async function runClarify() {
+      const res = await fetch("/api/clarify", { method: "POST", body: document.getElementById("cog-clar-json").value });
+      const d = await res.json();
+      const out = document.getElementById("cog-clar-out");
+      out.innerHTML = d.is_complete ? `<pre>${d.compiled_brief}</pre>` : `<strong>Question minimale :</strong> ${d.next_question} <em>(manquant : ${d.missing.join(", ")})</em>`;
+    }
+
+    async function runSynthesize() {
+      const res = await fetch("/api/synthesize", { method: "POST", body: JSON.stringify({ sources: JSON.parse(document.getElementById("cog-syn-json").value) }) });
+      const d = await res.json();
+      document.getElementById("cog-syn-out").innerHTML = `<pre style="white-space:pre-wrap;">${d.context}</pre>`;
+    }
+
+    async function runGuidedStep(useLlm) {
+      const box = document.getElementById("cog-code-out");
+      box.style.display = "block"; box.value = "⏳ Préparation / exécution de la micro-étape...";
+      const repo = document.getElementById("repo-select").value || ".";
+      const res = await fetch("/api/guided-step", { method: "POST", body: JSON.stringify({ repo, target_file: document.getElementById("cog-code-file").value, spec: document.getElementById("cog-code-spec").value, use_llm: useLlm }) });
+      const d = await res.json();
+      box.value = d.mode === "prompt" ? d.prompt : (d.is_valid ? "✅ Code validé :\n" + d.code : "❌ Rejeté :\n" + d.diagnostic);
+    }
+
     async function checkHardwareLlm() {
       const res = await fetch("/api/hw-llm", { method: "POST", body: "{}" });
       const data = await res.json();
@@ -345,6 +368,37 @@ HTML_ARCHITECT = r"""<!DOCTYPE html>
       refreshAll();
     });
   </script>
+  <!-- 4B. ACCÉLÉRATEURS COGNITIFS ACTIFS (CÔNES, PATCHWORKS WEB, CODEUR PAS-À-PAS) -->
+  <div class="card">
+    <h3 style="margin-top:0; font-size:16px;">Accélérateurs Cognitifs pour LLM Légers (Clarifier → Synthétiser → Coder)</h3>
+    <div class="grid2">
+      <div class="step" style="margin-bottom:0;">
+        <span class="step-title">1. Clarificateur par Cône Projectif</span>
+        <textarea id="cog-clar-json" style="height:75px; font-size:12px;">{"projections": {"lang": "Quel langage ?", "cible": "Quel fichier cible ?"}, "known": {"lang": "Python"}}</textarea>
+        <button class="btn" style="margin-top:6px; padding:7px 12px;" onclick="runClarify()">Évaluer les manques</button>
+        <div id="cog-clar-out" style="font-size:12px; margin-top:6px;"></div>
+      </div>
+      <div class="step" style="margin-bottom:0; border-left-color:#16a34a;">
+        <span class="step-title">2. Synthèse Web Multi-Sources (Patchwork)</span>
+        <textarea id="cog-syn-json" style="height:75px; font-size:12px;">{"Source_A": [["Python", "version", "3.14"], ["Lair", "sujet", "Esquisses"]], "Source_B": [["Python", "version", "3.14"], ["Lair", "sujet", "Topologie"]]}</textarea>
+        <button class="btn-green" style="margin-top:6px; padding:7px 12px;" onclick="runSynthesize()">Fusionner & Détecter conflits</button>
+        <div id="cog-syn-out" style="font-size:12px; margin-top:6px;"></div>
+      </div>
+    </div>
+    <div class="step" style="margin-top:14px; margin-bottom:0; border-left-color:#7c3aed;">
+      <span class="step-title">3. Producteur de Code Pas-à-Pas (SketchGuidedCoder)</span>
+      <div class="grid2" style="margin-bottom:6px;">
+        <input type="text" id="cog-code-file" value="core.py" placeholder="Fichier cible">
+        <input type="text" id="cog-code-spec" value="Ajouter une fonction pure count_objects(graph) -> int" placeholder="Micro-consigne">
+      </div>
+      <div style="display:flex; gap:8px; flex-wrap:wrap;">
+        <button class="btn" style="padding:7px 12px;" onclick="runGuidedStep(false)">Générer le micro-prompt cadré (LLM en ligne)</button>
+        <button class="btn-sec" onclick="runGuidedStep(true)">Exécuter avec mon serveur LLM local</button>
+      </div>
+      <textarea id="cog-code-out" style="height:85px; font-size:12px; margin-top:8px; display:none;"></textarea>
+    </div>
+  </div>
+
   <!-- 5. DIAGNOSTIC MATÉRIEL & INSTALLATION LLM LOCAL -->
   <div class="card">
     <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
@@ -448,7 +502,27 @@ class _AppHandler(BaseHTTPRequestHandler):
         length = int(self.headers.get("Content-Length", "0"))
         body = json.loads(self.rfile.read(length).decode("utf-8"))
         try:
-            if self.path == "/api/hw-llm":
+            if self.path == "/api/clarify":
+                step = InteractiveConeClarifier(body.get("projections", {})).evaluate(body.get("known", {}))
+                out = json.dumps({"ok": True, "is_complete": step.is_complete, "missing": list(step.missing_slots), "next_question": step.next_question, "compiled_brief": step.compiled_brief}, ensure_ascii=False).encode("utf-8")
+            elif self.path == "/api/synthesize":
+                raw = {k: [tuple(t) for t in v] for k, v in body.get("sources", {}).items()}
+                rep = PatchworkWebSynthesizer().synthesize(raw)
+                out = json.dumps({"ok": True, "context": rep.compact_llm_context, "conflicts_count": len(rep.conflicts)}, ensure_ascii=False).encode("utf-8")
+            elif self.path == "/api/guided-step":
+                repo = body.get("repo", ".")
+                tfile = body.get("target_file", "core.py")
+                spec = body.get("spec", "")
+                use_llm = body.get("use_llm", False)
+                if not use_llm:
+                    arch = audit_python_package(repo)
+                    prompt = f"{arch.to_llm_context_prompt()}\n\nÉtape : {body.get('step_name', 'Implémentation')} -> `{tfile}`\nConsigne : {spec}"
+                    out = json.dumps({"ok": True, "mode": "prompt", "prompt": prompt}, ensure_ascii=False).encode("utf-8")
+                else:
+                    llm_fn = make_openai_compat_backend(base_url=body.get("url", "http://127.0.0"), model=body.get("model", "qwen2.5-coder-1.5b-instruct"))
+                    res = SketchGuidedCoder(repo).run_step(body.get("step_name", "Implémentation"), tfile, spec, llm_fn)
+                    out = json.dumps({"ok": True, "mode": "exec", "is_valid": res.is_valid, "code": res.code, "diagnostic": res.diagnostic}, ensure_ascii=False).encode("utf-8")
+            elif self.path == "/api/hw-llm":
                 out = json.dumps({"ok": True, **asdict(inspect_hardware_and_llm())}, ensure_ascii=False).encode("utf-8")
             elif self.path == "/api/hw-download":
                 path = download_recommended_gguf("models")
