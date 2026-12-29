@@ -1,179 +1,282 @@
 from __future__ import annotations
+from dataclasses import asdict
 import json
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 import webbrowser
 
-from .agent_orchestrator import InteractiveConeClarifier, PatchworkWebSynthesizer, SketchGuidedCoder
+from .agent_orchestrator import InteractiveConeClarifier, PatchworkWebSynthesizer, SketchGuidedCoder, WebMemoryStore, apply_validated_patch
 from .ai_discovery import TrameOpenWorldReasoner, align_agents_via_patchwork, discover_sketch_from_data
 from .apps import auditer_factures, fusionner_textes_csv, verifier_planning
 from .code_architect import (
     audit_python_package,
     audit_uploaded_sources,
-    build_code_architecture_schema,
+    build_patch_repair_prompt,
     compare_with_git_head,
     git_commit_push,
     git_rollback_working_tree,
-    build_patch_repair_prompt,
     simulate_patch_on_package,
 )
-from dataclasses import asdict
 from .library import StandardSketches
+from .llm_agent import make_openai_compat_backend
 from .llm_setup import download_recommended_gguf, inspect_hardware_and_llm
-from .llm_agent import CertifiedKnowledgeExtractor, make_openai_compat_backend
-from .logic import And, EqPath, ForAll, UniqueKey, syntaxize_theory
 
 HTML_ARCHITECT = r"""<!DOCTYPE html>
-<html lang="fr">
+<html lang="fr" data-theme="auto">
 <head>
   <meta charset="utf-8">
-  <title>democratic_ai — Architecte Code & Garde-fou Git</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>democratic_ai — Workbench</title>
   <style>
-    body { font-family: system-ui, -apple-system, sans-serif; max-width: 1080px; margin: 20px auto; padding: 0 18px; background: #f1f5f9; color: #1e293b; }
-    header { background: linear-gradient(135deg, #0f172a, #1d4ed8); color: white; padding: 18px 24px; border-radius: 14px; margin-bottom: 18px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; }
-    header h1 { margin: 0 0 4px 0; font-size: 21px; }
-    header p { margin: 0; opacity: 0.9; font-size: 13px; }
-    .nav-links a { color: white; text-decoration: none; padding: 6px 12px; border-radius: 8px; font-size: 12px; font-weight: 600; background: rgba(255,255,255,0.16); margin-left: 6px; }
-    .nav-links a.active { background: #38bdf8; color: #0f172a; }
-    .card { background: white; border: 1px solid #cbd5e1; border-radius: 14px; padding: 20px; margin-bottom: 18px; box-shadow: 0 2px 6px rgba(0,0,0,0.04); }
+    :root {
+      --bg: #f8fafc; --surface: #ffffff; --surface-2: #f1f5f9;
+      --text: #0f172a; --muted: #475569; --border: #cbd5e1;
+      --primary: #2563eb; --primary-hover: #1d4ed8;
+      --ok-bg: #dcfce7; --ok-fg: #166534; --ok-bd: #86efac;
+      --err-bg: #fee2e2; --err-fg: #991b1b; --err-bd: #fca5a5;
+    }
+    @media (prefers-color-scheme: dark) {
+      html[data-theme="auto"] {
+        --bg: #0b1120; --surface: #1e293b; --surface-2: #0f172a;
+        --text: #f1f5f9; --muted: #94a3b8; --border: #334155;
+        --primary: #3b82f6; --primary-hover: #60a5fa;
+        --ok-bg: #052e16; --ok-fg: #86efac; --ok-bd: #166534;
+        --err-bg: #450a0a; --err-fg: #fca5a5; --err-bd: #991b1b;
+      }
+    }
+    html[data-theme="dark"] {
+      --bg: #0b1120; --surface: #1e293b; --surface-2: #0f172a;
+      --text: #f1f5f9; --muted: #94a3b8; --border: #334155;
+      --primary: #3b82f6; --primary-hover: #60a5fa;
+      --ok-bg: #052e16; --ok-fg: #86efac; --ok-bd: #166534;
+      --err-bg: #450a0a; --err-fg: #fca5a5; --err-bd: #991b1b;
+    }
+    body { font-family: system-ui, -apple-system, sans-serif; max-width: 1120px; margin: 18px auto; padding: 0 16px; background: var(--bg); color: var(--text); transition: background 0.2s, color 0.2s; }
+    header { background: linear-gradient(135deg, #0f172a, #1e40af); color: white; padding: 16px 22px; border-radius: 14px; margin-bottom: 16px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; }
+    header h1 { margin: 0; font-size: 20px; }
+    header p { margin: 3px 0 0 0; opacity: 0.85; font-size: 12px; }
+    .top-controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .top-controls a, .theme-sel { color: white; text-decoration: none; padding: 6px 11px; border-radius: 8px; font-size: 12px; font-weight: 600; background: rgba(255,255,255,0.16); border: 1px solid rgba(255,255,255,0.25); }
+    .theme-sel option { background: #1e293b; color: white; }
+    .tabs { display: flex; gap: 8px; margin-bottom: 16px; flex-wrap: wrap; }
+    .tab-btn { background: var(--surface); border: 1px solid var(--border); color: var(--muted); padding: 10px 16px; border-radius: 10px; font-weight: 600; cursor: pointer; font-size: 13px; }
+    .tab-btn.active { background: var(--primary); color: white; border-color: var(--primary); }
+    .panel { display: none; }
+    .panel.active { display: block; }
+    .card { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 18px; margin-bottom: 16px; box-shadow: 0 2px 6px rgba(0,0,0,0.06); }
     .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
-    .step { background: #f8fafc; border-left: 4px solid #2563eb; padding: 12px 15px; border-radius: 8px; margin-bottom: 14px; }
-    .step-title { font-weight: 700; color: #1e40af; margin-bottom: 6px; display: block; font-size: 14px; }
-    input[type="text"], select, textarea, input[type="file"] { width: 100%; padding: 8px 10px; border: 1px solid #94a3b8; border-radius: 8px; font-size: 13px; box-sizing: border-box; background: white; }
-    textarea { font-family: monospace; }
-    .btn { background: #2563eb; color: white; border: none; padding: 10px 16px; border-radius: 8px; font-weight: 600; cursor: pointer; font-size: 13px; }
-    .btn:hover { background: #1d4ed8; }
-    .btn-green { background: #16a34a; color: white; border: none; padding: 10px 16px; border-radius: 8px; font-weight: 600; cursor: pointer; font-size: 13px; }
-    .btn-green:disabled { background: #94a3b8; cursor: not-allowed; }
-    .btn-red { background: #dc2626; color: white; border: none; padding: 10px 16px; border-radius: 8px; font-weight: 600; cursor: pointer; font-size: 13px; }
-    .btn-sec { background: #e2e8f0; color: #1e293b; border: none; padding: 7px 12px; border-radius: 8px; font-weight: 600; cursor: pointer; font-size: 12px; }
-    .ok { background: #dcfce7; border: 1px solid #86efac; color: #166534; padding: 14px; border-radius: 10px; font-weight: 600; margin-top: 12px; }
-    .err { background: #fee2e2; border: 1px solid #fca5a5; color: #991b1b; padding: 14px; border-radius: 10px; font-weight: 600; margin-top: 12px; }
-    .badge { display: inline-block; padding: 3px 8px; border-radius: 6px; font-size: 12px; font-weight: 600; background: #e0f2fe; color: #0369a1; margin: 2px; }
+    @media (max-width: 780px) { .grid2 { grid-template-columns: 1fr; } }
+    .step { background: var(--surface-2); border-left: 4px solid var(--primary); padding: 12px 14px; border-radius: 8px; margin-bottom: 12px; }
+    .step-title { font-weight: 700; color: var(--primary); margin-bottom: 6px; display: block; font-size: 13px; }
+    input[type="text"], select, textarea, input[type="file"] { width: 100%; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; font-size: 13px; box-sizing: border-box; background: var(--surface); color: var(--text); }
+    textarea { font-family: ui-monospace, monospace; }
+    .btn { background: var(--primary); color: white; border: none; padding: 9px 15px; border-radius: 8px; font-weight: 600; cursor: pointer; font-size: 13px; }
+    .btn:hover { background: var(--primary-hover); }
+    .btn-green { background: #16a34a; color: white; border: none; padding: 9px 15px; border-radius: 8px; font-weight: 600; cursor: pointer; font-size: 13px; }
+    .btn-green:disabled { opacity: 0.45; cursor: not-allowed; }
+    .btn-red { background: #dc2626; color: white; border: none; padding: 9px 15px; border-radius: 8px; font-weight: 600; cursor: pointer; font-size: 13px; }
+    .btn-sec { background: var(--surface-2); color: var(--text); border: 1px solid var(--border); padding: 6px 11px; border-radius: 8px; font-weight: 600; cursor: pointer; font-size: 12px; }
+    .ok { background: var(--ok-bg); border: 1px solid var(--ok-bd); color: var(--ok-fg); padding: 12px; border-radius: 10px; font-weight: 600; margin-top: 10px; font-size: 13px; }
+    .err { background: var(--err-bg); border: 1px solid var(--err-bd); color: var(--err-fg); padding: 12px; border-radius: 10px; font-weight: 600; margin-top: 10px; font-size: 13px; }
+    .badge { display: inline-block; padding: 3px 8px; border-radius: 6px; font-size: 11px; font-weight: 600; background: var(--surface-2); border: 1px solid var(--border); margin: 2px; }
   </style>
   <script src="__VIZ_CDN__"></script>
 </head>
 <body>
   <header>
     <div>
-      <h1>democratic_ai — Architecte Code & Garde-fou Git</h1>
-      <p>Vérification structurelle (AST + Esquisses) avant/après génération IA, Diff des apports & Push Git sécurisé</p>
+      <h1>democratic_ai — Workbench</h1>
+      <p>Architecte Multi-Langage • Garde-fou Git • Orchestrateur Cognitif</p>
     </div>
-    <nav class="nav-links">
-      <a href="/?mode=architect" class="active">Architecte Code & Git</a>
-      <a href="/?mode=math">Labo Esquisses</a>
-      <a href="/?mode=apps">Outils CSV/Factures</a>
-    </nav>
+    <div class="top-controls">
+      <select id="theme-select" class="theme-sel" onchange="setTheme(this.value)" title="Thème d'affichage">
+        <option value="auto">Thème : Système</option>
+        <option value="light">Thème : Clair</option>
+        <option value="dark">Thème : Sombre</option>
+      </select>
+      <a href="/?mode=math">Esquisses SVG</a>
+      <a href="/?mode=apps">Outils CSV</a>
+    </div>
   </header>
 
-  <!-- 1. SÉLECTION DU DÉPÔT / DOSSIER -->
-  <div class="card">
+  <div class="card" style="padding:14px 18px;">
     <div class="grid2">
       <div>
-        <label><strong>Dépôt Git / Projet local à surveiller :</strong></label>
-        <div style="display:flex; gap:8px; margin-top:6px;">
-          <select id="repo-select"></select>
-          <button class="btn" onclick="refreshAll()">Analyser & Comparer à Git HEAD</button>
+        <label style="font-size:12px; font-weight:700;">Dépôt Git / Projet actif :</label>
+        <div style="display:flex; gap:8px; margin-top:4px;">
+          <select id="repo-select" onchange="refreshAll()"></select>
+          <button class="btn" onclick="refreshAll()">Actualiser</button>
         </div>
       </div>
       <div>
-        <label><strong>Ou parcourir un dossier externe :</strong></label>
-        <input type="file" id="dir-picker" style="margin-top:6px;" webkitdirectory directory multiple onchange="handleFolderUpload(this)">
+        <label style="font-size:12px; font-weight:700;">Ou parcourir un dossier externe :</label>
+        <input type="file" id="dir-picker" style="margin-top:4px;" webkitdirectory directory multiple onchange="handleFolderUpload(this)">
       </div>
     </div>
     <div id="arch-banner"></div>
   </div>
 
-  <!-- 2. COMPARATEUR GIT (APPORTS VS RUPTURES + PUSH / ROLLBACK) -->
-  <div class="card" id="git-card" style="display:none;">
-    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
-      <h2 style="margin:0; font-size:18px;">Contrôle Git (<span id="git-branch">main</span>) — Apports & Intégrité</h2>
-      <div style="display:flex; gap:8px;">
-        <button class="btn-red" id="btn-rollback" onclick="doGitRollback()">Annuler les modifs (Rollback HEAD)</button>
-        <button class="btn-green" id="btn-push" onclick="doGitPush()">Committer & Pousser sur GitHub</button>
-      </div>
-    </div>
-
-    <div class="grid2" style="margin-top:14px;">
-      <div class="step" style="margin-bottom:0;">
-        <span class="step-title">Apports détectés depuis le dernier commit (nouvelles API)</span>
-        <div id="git-apports" style="font-size:13px;">Aucun changement détecté.</div>
-      </div>
-      <div class="step" style="margin-bottom:0; border-left-color:#0ea5e9;">
-        <span class="step-title">Fichiers modifiés dans le dépôt</span>
-        <div id="git-files" style="font-size:13px;">Copie de travail propre.</div>
-      </div>
-    </div>
-
-    <div id="git-push-box" style="margin-top:12px; display:flex; gap:8px;">
-      <input type="text" id="git-msg" placeholder="Message de commit (ex: feat: add new architectural module)">
-    </div>
-    <div id="git-action-msg"></div>
-
-    <!-- PROMPT DE RÉPARATION SI L'IA A CASSÉ L'ARCHITECTURE -->
-    <div id="repair-box" style="display:none; margin-top:14px; background:#fef2f2; border:1px solid #fca5a5; padding:14px; border-radius:10px;">
-      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
-        <strong style="color:#991b1b;">Proposition de réparation pour votre LLM (conserve vos apports, répare l'architecture) :</strong>
-        <button class="btn-sec" onclick="copyText('repair-prompt')">Copier le prompt de réparation</button>
-      </div>
-      <textarea id="repair-prompt" style="height:110px; font-size:12px;"></textarea>
-    </div>
+  <div class="tabs">
+    <button class="tab-btn active" onclick="switchTab('tab-git', this)">1. Architecture & Garde-fou Git</button>
+    <button class="tab-btn" onclick="switchTab('tab-code', this)">2. Studio de Code IA</button>
+    <button class="tab-btn" onclick="switchTab('tab-cog', this)">3. Assistants Cognitifs</button>
+    <button class="tab-btn" onclick="switchTab('tab-llm', this)">4. Système & LLM Local</button>
   </div>
 
-  <!-- SIMULATEUR DE CODE EXTERNE AVANT ÉCRITURE -->
-  <div class="card">
-    <h3 style="margin-top:0; font-size:16px;">Tester un code proposé par un LLM externe (avant de modifier vos fichiers)</h3>
-    <div class="grid2" style="margin-bottom:8px;">
-      <div>
-        <label style="font-size:12px; font-weight:600;">1. Parcourir un fichier (.py) ou choisir un module cible :</label>
-        <div style="display:flex; gap:8px; margin-top:4px;">
-          <input type="file" id="sim-file-picker" accept=".py,.c,.h,.cpp,.hpp,.js,.ts,.tsx,.rs,.go,.java" onchange="pickSimFile(this)">
-          <select id="sim-file" style="max-width:190px;"><option value="core.py">core.py</option></select>
+  <!-- ONGLET 1 : ARCHITECTURE & GARDE-FOU GIT -->
+  <div id="tab-git" class="panel active">
+    <div class="card" id="git-card" style="display:none;">
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+        <h3 style="margin:0; font-size:16px;">État Git (<span id="git-branch">main</span>) — Apports vs HEAD</h3>
+        <div style="display:flex; gap:8px;">
+          <button class="btn-red" onclick="doGitRollback()">Rollback HEAD</button>
+          <button class="btn-green" id="btn-push" onclick="doGitPush()">Committer & Pousser</button>
         </div>
       </div>
-      <div style="display:flex; align-items:flex-end;">
-        <button class="btn" style="width:100%;" onclick="runSimulatePatch()">2. Vérifier si ce code respecte l'architecture</button>
+      <div class="grid2" style="margin-top:12px;">
+        <div class="step" style="margin:0;"><span class="step-title">Apports fonctionnels détectés</span><div id="git-apports" style="font-size:12px;"></div></div>
+        <div class="step" style="margin:0;"><span class="step-title">Fichiers modifiés</span><div id="git-files" style="font-size:12px;"></div></div>
+      </div>
+      <input type="text" id="git-msg" style="margin-top:10px;" placeholder="Message de commit (ex: feat: add verified module)">
+      <div id="git-action-msg"></div>
+      <div id="repair-box" style="display:none; margin-top:10px;" class="err">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+          <span>Prompt de réparation (conserve vos apports) :</span>
+          <button class="btn-sec" onclick="copyText('repair-prompt')">Copier</button>
+        </div>
+        <textarea id="repair-prompt" style="height:95px; font-size:12px;"></textarea>
       </div>
     </div>
-    <textarea id="sim-code" style="height:95px; font-size:12px;" placeholder="Le contenu du fichier parcouru apparaît ici — ou collez directement le code proposé par ChatGPT / Claude / Qwen..."></textarea>
-    <div id="sim-out"></div>
-    <div id="sim-repair-box" style="display:none; margin-top:12px; background:#fef2f2; border:1px solid #fca5a5; padding:12px; border-radius:10px;">
-      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
-        <strong style="color:#991b1b; font-size:13px;">Solution proposée & Prompt d'aiguillage pour votre LLM externe :</strong>
-        <button class="btn-sec" onclick="copyText('sim-repair-prompt')">Copier le prompt</button>
+
+    <div class="grid2">
+      <div class="card">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+          <h3 style="margin:0; font-size:15px;">Contrat Architectural (à copier dans votre IA)</h3>
+          <button class="btn-green" style="padding:5px 10px; font-size:12px;" onclick="copyText('llm-contract')">Copier</button>
+        </div>
+        <textarea id="llm-contract" style="height:150px; font-size:12px;"></textarea>
       </div>
-      <textarea id="sim-repair-prompt" style="height:125px; font-size:12px;"></textarea>
+      <div class="card">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+          <h3 style="margin:0; font-size:15px;">Squelette de Tests (pytest)</h3>
+          <button class="btn-sec" onclick="copyText('test-scaffold')">Copier</button>
+        </div>
+        <textarea id="test-scaffold" style="height:150px; font-size:12px;"></textarea>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3 style="margin-top:0; font-size:15px;">Carte Graphique des Dépendances (SVG)</h3>
+      <div id="arch-svg" style="background:var(--surface-2); border:1px solid var(--border); border-radius:10px; padding:12px; overflow:auto; text-align:center;"></div>
     </div>
   </div>
 
-  <!-- 3. PROMPTS IA & SQUELETTE DE TESTS -->
-  <div class="grid2">
+  <!-- ONGLET 2 : STUDIO DE CODE IA -->
+  <div id="tab-code" class="panel">
     <div class="card">
-      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
-        <h3 style="margin:0; font-size:16px;">Contrat Architectural pour votre LLM</h3>
-        <button class="btn-green" style="padding:6px 12px; font-size:12px;" onclick="copyText('llm-contract')">Copier</button>
+      <h3 style="margin-top:0; font-size:16px;">1. Producteur de Code Pas-à-Pas (SketchGuidedCoder)</h3>
+      <div class="grid2" style="margin-bottom:8px;">
+        <input type="text" id="cog-code-file" value="core.py" placeholder="Fichier cible (ex: core.py)">
+        <input type="text" id="cog-code-spec" value="Ajouter une fonction pure count_objects(graph) -> int" placeholder="Décrivez la fonctionnalité">
       </div>
-      <p style="font-size:12px; color:#475569; margin-top:0;">À coller en début de session dans Claude, ChatGPT ou Qwen pour cadrer les dépendances :</p>
-      <textarea id="llm-contract" style="height:165px; font-size:12px;"></textarea>
+      <div style="display:flex; gap:8px; flex-wrap:wrap;">
+        <button class="btn" onclick="runGuidedStep(false, false)">Générer micro-prompt (LLM externe)</button>
+        <button class="btn-green" onclick="runGuidedStep(true, false)">Générer 1 étape (LLM local)</button>
+        <button class="btn-sec" onclick="runGuidedStep(true, true)">Pipeline complet (Interfaces → Code → Tests)</button>
+      </div>
+      <textarea id="cog-code-out" style="height:130px; font-size:12px; margin-top:10px; display:none;"></textarea>
     </div>
 
     <div class="card">
-      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
-        <h3 style="margin:0; font-size:16px;">Squelette de Tests Unitaires (pytest)</h3>
-        <button class="btn-sec" onclick="copyText('test-scaffold')">Copier</button>
+      <h3 style="margin-top:0; font-size:16px;">2. Simulateur de Patch (vérifier un code externe avant écriture)</h3>
+      <div class="grid2" style="margin-bottom:8px;">
+        <div style="display:flex; gap:8px;">
+          <input type="file" id="sim-file-picker" accept=".py,.c,.h,.cpp,.hpp,.js,.ts,.tsx,.rs,.go,.java" onchange="pickSimFile(this)">
+          <select id="sim-file" style="max-width:170px;"><option value="core.py">core.py</option></select>
+        </div>
+        <div style="display:flex; gap:8px;">
+          <button class="btn" onclick="runSimulatePatch()">Vérifier l'architecture</button>
+          <button class="btn-green" id="btn-apply-patch" disabled onclick="runApplyPatch()">Appliquer sur disque</button>
+        </div>
       </div>
-      <p style="font-size:12px; color:#475569; margin-top:0;">Généré automatiquement à partir des signatures publiques détectées par l'AST :</p>
-      <textarea id="test-scaffold" style="height:165px; font-size:12px;"></textarea>
+      <textarea id="sim-code" style="height:105px; font-size:12px;" placeholder="Collez ici le code proposé par ChatGPT, Claude ou Qwen..."></textarea>
+      <div id="sim-out"></div>
+      <div id="sim-repair-box" style="display:none; margin-top:10px;" class="err">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+          <span>Prompt d'aiguillage pour corriger le LLM :</span>
+          <button class="btn-sec" onclick="copyText('sim-repair-prompt')">Copier</button>
+        </div>
+        <textarea id="sim-repair-prompt" style="height:105px; font-size:12px;"></textarea>
+      </div>
     </div>
   </div>
 
-  <!-- 4. CARTE GRAPHIQUE DES DÉPENDANCES -->
-  <div class="card">
-    <h3 style="margin-top:0; font-size:16px;">Carte Graphique des Dépendances (Esquisse des Modules)</h3>
-    <div id="arch-svg" style="background:#f8fafc; border:1px solid #cbd5e1; border-radius:10px; padding:14px; overflow:auto; text-align:center;"></div>
+  <!-- ONGLET 3 : ASSISTANTS COGNITIFS -->
+  <div id="tab-cog" class="panel">
+    <div class="grid2">
+      <div class="card">
+        <h3 style="margin-top:0; font-size:16px;">Clarificateur par Cône Projectif</h3>
+        <p style="font-size:12px; color:var(--muted);">Détecte les paramètres manquants avant d'interroger le LLM.</p>
+        <textarea id="cog-clar-json" style="height:95px; font-size:12px;">{"projections": {"lang": "Quel langage ?", "cible": "Quel fichier cible ?"}, "known": {"lang": "Python"}}</textarea>
+        <button class="btn" style="margin-top:8px;" onclick="runClarify()">Évaluer les manques</button>
+        <div id="cog-clar-out" style="font-size:12px; margin-top:8px;"></div>
+      </div>
+      <div class="card">
+        <h3 style="margin-top:0; font-size:16px;">Synthèse Multi-Sources (Patchwork Web)</h3>
+        <p style="font-size:12px; color:var(--muted);">Aligne plusieurs sources et isole consensus vs contradictions.</p>
+        <textarea id="cog-syn-json" style="height:95px; font-size:12px;">{"Source_A": [["Python", "version", "3.14"], ["Lair", "sujet", "Esquisses"]], "Source_B": [["Python", "version", "3.14"], ["Lair", "sujet", "Topologie"]]}</textarea>
+        <button class="btn-green" style="margin-top:8px;" onclick="runSynthesize()">Fusionner & Détecter conflits</button>
+        <div id="cog-syn-out" style="font-size:12px; margin-top:8px;"></div>
+      </div>
+    </div>
+    <div class="card">
+      <h3 style="margin-top:0; font-size:16px;">Mémoire Évolutive Hiérarchique (MES — A. Ehresmann)</h3>
+      <p style="font-size:12px; color:var(--muted);">Consolide des motifs en concepts-colimites (K_t -> K_{t+1}) et retrouve les solutions analogues par principe de multiplicité.</p>
+      <div class="grid2" style="margin-bottom:8px;">
+        <input type="text" id="mes-concept" value="ValidationDonnees" placeholder="Nom du concept-colimite">
+        <input type="text" id="mes-pattern" value="SchemaStrictCQL" placeholder="Nom du pattern">
+      </div>
+      <div style="display:flex; gap:8px;">
+        <input type="text" id="mes-nodes" value="RelationalSchema, CategoricalGuardrail" placeholder="Objets liés (séparés par virgule)">
+        <button class="btn" onclick="runMesMemory()">Consolider & Rappeler</button>
+      </div>
+      <div id="mes-out" style="font-size:12px; margin-top:8px;"></div>
+    </div>
+  </div>
+
+  <!-- ONGLET 4 : SYSTÈME & LLM LOCAL -->
+  <div id="tab-llm" class="panel">
+    <div class="card">
+      <div style="display:flex; justify-content:space-between; align-items:center;">
+        <h3 style="margin:0; font-size:16px;">Diagnostic Matériel & Serveur LLM Local</h3>
+        <button class="btn-sec" onclick="checkHardwareLlm()">Actualiser</button>
+      </div>
+      <div id="hw-info" style="font-size:13px; margin-top:12px;">Analyse en cours...</div>
+      <div id="hw-install-box" style="display:none; margin-top:12px;" class="step">
+        <span class="step-title">Commandes d'installation adaptées à votre PC :</span>
+        <textarea id="hw-cmds" style="height:85px; font-size:12px;"></textarea>
+        <button class="btn" style="margin-top:8px;" onclick="triggerGgufDownload()">Télécharger le modèle GGUF recommandé</button>
+        <div id="hw-dl-msg" style="font-size:13px; margin-top:6px;"></div>
+      </div>
+    </div>
   </div>
 
   <script>
+    function setTheme(t) {
+      document.documentElement.setAttribute("data-theme", t);
+      localStorage.setItem("dai_theme", t);
+      const sel = document.getElementById("theme-select");
+      if (sel) sel.value = t;
+    }
+    setTheme(localStorage.getItem("dai_theme") || "auto");
+
+    function switchTab(id, btn) {
+      document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
+      document.querySelectorAll(".panel").forEach(p => p.classList.remove("active"));
+      document.getElementById(id).classList.add("active");
+      btn.classList.add("active");
+    }
+
     function copyText(id) {
       const el = document.getElementById(id);
       el.select();
@@ -182,24 +285,20 @@ HTML_ARCHITECT = r"""<!DOCTYPE html>
 
     async function renderAll(archData, gitData) {
       const banner = document.getElementById("arch-banner");
-      if (!archData.ok) {
-        banner.className = "err";
-        banner.innerText = "❌ " + archData.error;
-        return;
-      }
+      if (!archData.ok) { banner.className = "err"; banner.innerText = "❌ " + archData.error; return; }
       banner.className = archData.is_valid ? "ok" : "err";
       banner.innerHTML = archData.is_valid
         ? `✅ Architecture saine (<strong>${archData.package_name}</strong>) : <strong>${archData.modules.length} modules</strong>, <strong>${archData.imports.length} dépendances</strong>, 0 cycle.`
-        : `❌ Rupture architecturale dans <strong>${archData.package_name}</strong> : ${[...archData.layer_violations, ...archData.cycles.map(c => "Cycle: " + c.join(" -> "))].join(" | ")}`;
+        : `❌ Rupture dans <strong>${archData.package_name}</strong> : ${[...archData.layer_violations, ...archData.cycles.map(c => "Cycle: " + c.join(" -> "))].join(" | ")}`;
 
       document.getElementById("llm-contract").value = archData.llm_prompt || "";
+      document.getElementById("test-scaffold").value = archData.test_scaffold || "";
       if (archData.modules && archData.modules.length) {
         const simSel = document.getElementById("sim-file");
         const cur = simSel.value;
         simSel.innerHTML = archData.modules.map(m => `<option value="${m}.py">${m}.py</option>`).join("");
         if (Array.from(simSel.options).some(o => o.value === cur)) simSel.value = cur;
       }
-      document.getElementById("test-scaffold").value = archData.test_scaffold || "";
 
       if (window.Viz && archData.dot) {
         const viz = await Viz.instance();
@@ -214,20 +313,18 @@ HTML_ARCHITECT = r"""<!DOCTYPE html>
         document.getElementById("git-branch").innerText = gitData.branch;
         document.getElementById("git-files").innerHTML = gitData.modified_files.length
           ? gitData.modified_files.map(f => `<span class="badge">${f}</span>`).join(" ")
-          : "Aucune modification non committée.";
-
-        const apportsEntries = Object.entries(gitData.added_apis || {});
-        document.getElementById("git-apports").innerHTML = apportsEntries.length
-          ? apportsEntries.map(([m, syms]) => `<div><strong>${m}.py</strong> : + ${syms.join(", ")}</div>`).join("")
-          : "Aucune nouvelle fonction/classe ajoutée depuis HEAD.";
-
+          : "Copie de travail propre.";
+        const apports = Object.entries(gitData.added_apis || {});
+        document.getElementById("git-apports").innerHTML = apports.length
+          ? apports.map(([m, syms]) => `<div><strong>${m}</strong> : + ${syms.join(", ")}</div>`).join("")
+          : "Aucun nouvel élément depuis HEAD.";
         document.getElementById("btn-push").disabled = !gitData.is_safe_to_push;
-        const repairBox = document.getElementById("repair-box");
+        const rBox = document.getElementById("repair-box");
         if (!gitData.is_safe_to_push && gitData.repair_prompt) {
-          repairBox.style.display = "block";
+          rBox.style.display = "block"; document.getElementById("btn-apply-patch").disabled = true;
           document.getElementById("repair-prompt").value = gitData.repair_prompt;
         } else {
-          repairBox.style.display = "none";
+          rBox.style.display = "none";
         }
       } else {
         gitCard.style.display = "none";
@@ -250,9 +347,7 @@ HTML_ARCHITECT = r"""<!DOCTYPE html>
       const filesMap = {};
       for (const f of files) {
         const rel = f.webkitRelativePath;
-        if (!rel.includes("/tests/") && !rel.includes("/build/") && !rel.includes("/__pycache__/")) {
-          filesMap[rel] = await f.text();
-        }
+        if (!rel.includes("/tests/") && !rel.includes("/build/") && !rel.includes("/__pycache__/")) filesMap[rel] = await f.text();
       }
       const res = await fetch("/api/code-audit-upload", { method: "POST", body: JSON.stringify({ pkg_name: pkgName, files: filesMap }) });
       renderAll(await res.json(), null);
@@ -263,10 +358,7 @@ HTML_ARCHITECT = r"""<!DOCTYPE html>
       if (!f) return;
       const sel = document.getElementById("sim-file");
       if (!Array.from(sel.options).some(o => o.value === f.name)) {
-        const opt = document.createElement("option");
-        opt.value = f.name;
-        opt.textContent = f.name;
-        sel.appendChild(opt);
+        const opt = document.createElement("option"); opt.value = f.name; opt.textContent = f.name; sel.appendChild(opt);
       }
       sel.value = f.name;
       document.getElementById("sim-code").value = await f.text();
@@ -277,46 +369,38 @@ HTML_ARCHITECT = r"""<!DOCTYPE html>
       const res = await fetch("/api/simulate-patch", { method: "POST", body: JSON.stringify({ repo, filename: document.getElementById("sim-file").value, code: document.getElementById("sim-code").value }) });
       const data = await res.json();
       const box = document.getElementById("sim-out");
+      const rBox = document.getElementById("sim-repair-box");
       if (!data.ok) { box.className = "err"; box.innerText = "❌ " + data.error; return; }
       box.className = data.is_valid ? "ok" : "err";
-      const rBox = document.getElementById("sim-repair-box");
       if (data.is_valid) {
-        box.innerHTML = `✅ Code compatible avec l'architecture (${data.modules.length} modules, 0 cycle, 0 violation) !`;
+        box.innerHTML = `✅ Code compatible avec l'architecture (${data.modules.length} modules, 0 cycle) !`; document.getElementById("btn-apply-patch").disabled = false;
         rBox.style.display = "none";
       } else {
-        box.innerHTML = `❌ Code rejeté : ${[...data.layer_violations, ...data.cycles.map(c => "Cycle: " + c.join(" -> "))].join(" | ")}`;
+        box.innerHTML = `❌ Rejeté : ${[...data.layer_violations, ...data.cycles.map(c => "Cycle: " + c.join(" -> "))].join(" | ")}`;
         rBox.style.display = "block";
         document.getElementById("sim-repair-prompt").value = data.repair_prompt || "";
       }
     }
 
-    async function doGitRollback() {
-      if (!confirm("Annuler toutes les modifications locales non committées et revenir à HEAD ?")) return;
+    async function runApplyPatch() {
       const repo = document.getElementById("repo-select").value || ".";
-      const res = await fetch("/api/git-rollback", { method: "POST", body: JSON.stringify({ repo }) });
-      const data = await res.json();
-      const box = document.getElementById("git-action-msg");
-      box.className = data.ok ? "ok" : "err";
-      box.innerText = data.ok ? "✅ " + data.message : "❌ " + data.error;
+      const res = await fetch("/api/apply-patch", { method: "POST", body: JSON.stringify({ repo, target_file: document.getElementById("sim-file").value, code: document.getElementById("sim-code").value }) });
+      const d = await res.json();
+      const box = document.getElementById("sim-out"); box.className = d.ok ? "ok" : "err"; box.innerText = d.ok ? "✅ " + d.message : "❌ " + d.error;
       refreshAll();
     }
 
-    async function doGitPush() {
-      const repo = document.getElementById("repo-select").value || ".";
-      const msg = document.getElementById("git-msg").value.trim() || "feat: verified architectural update";
-      const res = await fetch("/api/git-push", { method: "POST", body: JSON.stringify({ repo, message: msg }) });
-      const data = await res.json();
-      const box = document.getElementById("git-action-msg");
-      box.className = data.ok ? "ok" : "err";
-      box.innerText = data.ok ? "✅ " + data.message : "❌ " + data.error;
-      refreshAll();
+    async function runMesMemory() {
+      const nodes = document.getElementById("mes-nodes").value.split(",").map(s => s.trim()).filter(Boolean);
+      const res = await fetch("/api/mes-memory", { method: "POST", body: JSON.stringify({ concept: document.getElementById("mes-concept").value, pattern: document.getElementById("mes-pattern").value, nodes }) });
+      const d = await res.json();
+      document.getElementById("mes-out").innerHTML = `<div class="ok">✅ État K_${d.time_step} — Concept <strong>${d.concept}</strong> (niveau ${d.level}, ${d.total_patterns} pattern(s)). Analogies trouvées : <strong>${d.analogous_patterns.join(", ") || "aucune encore"}</strong></div>`;
     }
 
     async function runClarify() {
       const res = await fetch("/api/clarify", { method: "POST", body: document.getElementById("cog-clar-json").value });
       const d = await res.json();
-      const out = document.getElementById("cog-clar-out");
-      out.innerHTML = d.is_complete ? `<pre>${d.compiled_brief}</pre>` : `<strong>Question minimale :</strong> ${d.next_question} <em>(manquant : ${d.missing.join(", ")})</em>`;
+      document.getElementById("cog-clar-out").innerHTML = d.is_complete ? `<pre>${d.compiled_brief}</pre>` : `<strong>Question minimale :</strong> ${d.next_question} <em>(manquant : ${d.missing.join(", ")})</em>`;
     }
 
     async function runSynthesize() {
@@ -325,124 +409,94 @@ HTML_ARCHITECT = r"""<!DOCTYPE html>
       document.getElementById("cog-syn-out").innerHTML = `<pre style="white-space:pre-wrap;">${d.context}</pre>`;
     }
 
-    async function runGuidedStep(useLlm) {
+    async function runGuidedStep(useLlm, fullPipeline) {
       const box = document.getElementById("cog-code-out");
-      box.style.display = "block"; box.value = "⏳ Préparation / exécution de la micro-étape...";
+      box.style.display = "block"; box.value = "⏳ Génération et vérification catégorique en cours...";
       const repo = document.getElementById("repo-select").value || ".";
-      const res = await fetch("/api/guided-step", { method: "POST", body: JSON.stringify({ repo, target_file: document.getElementById("cog-code-file").value, spec: document.getElementById("cog-code-spec").value, use_llm: useLlm }) });
+      const res = await fetch("/api/guided-step", { method: "POST", body: JSON.stringify({ repo, target_file: document.getElementById("cog-code-file").value, spec: document.getElementById("cog-code-spec").value, use_llm: useLlm, full_pipeline: fullPipeline }) });
       const d = await res.json();
-      box.value = d.mode === "prompt" ? d.prompt : (d.is_valid ? "✅ Code validé :\n" + d.code : "❌ Rejeté :\n" + (d.diagnostic || d.error));
+      if (!d.ok) { box.value = "❌ " + d.error; return; }
+      if (d.mode === "prompt") { box.value = d.prompt; return; }
+      if (d.mode === "pipeline") {
+        box.value = d.steps.map(s => `${s.is_valid ? "✅" : "❌"} [${s.step_name} -> ${s.target_file}]\n${s.code || s.diagnostic}`).join("\n\n");
+        return;
+      }
+      box.value = d.is_valid ? "✅ Code validé :\n" + d.code : "❌ Rejeté :\n" + (d.diagnostic || d.error);
     }
 
     async function checkHardwareLlm() {
       const res = await fetch("/api/hw-llm", { method: "POST", body: "{}" });
       const data = await res.json();
-      const box = document.getElementById("hw-info");
-      const statusBadge = data.active_server_url
-        ? `<span class="badge" style="background:#dcfce7;color:#166534;">Serveur actif : ${data.active_server_url}</span>`
-        : `<span class="badge" style="background:#fee2e2;color:#991b1b;">Aucun serveur actif</span>`;
-      const ggufs = (data.local_gguf_files && data.local_gguf_files.length)
-        ? `<br><strong>Fichiers .gguf détectés :</strong> ${data.local_gguf_files.join(", ")}`
-        : "";
-      box.innerHTML = `${statusBadge} <strong>${data.ram_gb} Go RAM</strong> | <strong>${data.cpu_cores} cœurs</strong> | <strong>${data.gpu_backend}</strong> (${data.gpu_name})<br><strong>Recommandation (${data.tier}) :</strong> ${data.recommended_model_name}${ggufs}`;
+      const badge = data.active_server_url ? `<span class="badge" style="background:var(--ok-bg);color:var(--ok-fg);">Serveur actif : ${data.active_server_url}</span>` : `<span class="badge" style="background:var(--err-bg);color:var(--err-fg);">Aucun serveur actif</span>`;
+      const ggufs = (data.local_gguf_files && data.local_gguf_files.length) ? `<br><strong>Modèles .gguf :</strong> ${data.local_gguf_files.join(", ")}` : "";
+      document.getElementById("hw-info").innerHTML = `${badge} <strong>${data.ram_gb} Go RAM</strong> | <strong>${data.cpu_cores} cœurs</strong> | <strong>${data.gpu_backend}</strong><br><strong>Recommandation :</strong> ${data.recommended_model_name}${ggufs}`;
       document.getElementById("hw-install-box").style.display = "block";
       document.getElementById("hw-cmds").value = (data.install_commands || []).join("\n");
     }
 
     async function triggerGgufDownload() {
       const msg = document.getElementById("hw-dl-msg");
-      msg.innerText = "⏳ Téléchargement en cours depuis Hugging Face (peut prendre 1 à 2 min)...";
+      msg.innerText = "⏳ Téléchargement en cours depuis Hugging Face...";
       const res = await fetch("/api/hw-download", { method: "POST", body: "{}" });
       const data = await res.json();
-      msg.innerText = data.ok ? "✅ Téléchargé dans : " + data.path : "❌ Erreur : " + data.error;
+      msg.innerText = data.ok ? "✅ Téléchargé : " + data.path : "❌ " + data.error;
       checkHardwareLlm();
     }
 
+    async function doGitRollback() {
+      if (!confirm("Annuler les modifications locales et revenir à HEAD ?")) return;
+      const repo = document.getElementById("repo-select").value || ".";
+      const res = await fetch("/api/git-rollback", { method: "POST", body: JSON.stringify({ repo }) });
+      const data = await res.json();
+      const box = document.getElementById("git-action-msg"); box.className = data.ok ? "ok" : "err"; box.innerText = data.ok ? "✅ " + data.message : "❌ " + data.error;
+      refreshAll();
+    }
+
+    async function doGitPush() {
+      const repo = document.getElementById("repo-select").value || ".";
+      const msg = document.getElementById("git-msg").value.trim() || "feat: verified architectural update";
+      const res = await fetch("/api/git-push", { method: "POST", body: JSON.stringify({ repo, message: msg }) });
+      const data = await res.json();
+      const box = document.getElementById("git-action-msg"); box.className = data.ok ? "ok" : "err"; box.innerText = data.ok ? "✅ " + data.message : "❌ " + data.error;
+      refreshAll();
+    }
+
     window.addEventListener("DOMContentLoaded", async () => {
-      checkHardwareLlm();
       const res = await fetch("/api/list-dirs", { method: "POST", body: "{}" });
       const data = await res.json();
       if (data.dirs && data.dirs.length) {
         document.getElementById("repo-select").innerHTML = data.dirs.map(d => `<option value="${d}">${d}</option>`).join("");
       }
       refreshAll();
+      checkHardwareLlm();
     });
   </script>
-  <!-- 4B. ACCÉLÉRATEURS COGNITIFS ACTIFS (CÔNES, PATCHWORKS WEB, CODEUR PAS-À-PAS) -->
-  <div class="card">
-    <h3 style="margin-top:0; font-size:16px;">Accélérateurs Cognitifs pour LLM Légers (Clarifier → Synthétiser → Coder)</h3>
-    <div class="grid2">
-      <div class="step" style="margin-bottom:0;">
-        <span class="step-title">1. Clarificateur par Cône Projectif</span>
-        <textarea id="cog-clar-json" style="height:75px; font-size:12px;">{"projections": {"lang": "Quel langage ?", "cible": "Quel fichier cible ?"}, "known": {"lang": "Python"}}</textarea>
-        <button class="btn" style="margin-top:6px; padding:7px 12px;" onclick="runClarify()">Évaluer les manques</button>
-        <div id="cog-clar-out" style="font-size:12px; margin-top:6px;"></div>
-      </div>
-      <div class="step" style="margin-bottom:0; border-left-color:#16a34a;">
-        <span class="step-title">2. Synthèse Web Multi-Sources (Patchwork)</span>
-        <textarea id="cog-syn-json" style="height:75px; font-size:12px;">{"Source_A": [["Python", "version", "3.14"], ["Lair", "sujet", "Esquisses"]], "Source_B": [["Python", "version", "3.14"], ["Lair", "sujet", "Topologie"]]}</textarea>
-        <button class="btn-green" style="margin-top:6px; padding:7px 12px;" onclick="runSynthesize()">Fusionner & Détecter conflits</button>
-        <div id="cog-syn-out" style="font-size:12px; margin-top:6px;"></div>
-      </div>
-    </div>
-    <div class="step" style="margin-top:14px; margin-bottom:0; border-left-color:#7c3aed;">
-      <span class="step-title">3. Producteur de Code Pas-à-Pas (SketchGuidedCoder)</span>
-      <div class="grid2" style="margin-bottom:6px;">
-        <input type="text" id="cog-code-file" value="core.py" placeholder="Fichier cible">
-        <input type="text" id="cog-code-spec" value="Ajouter une fonction pure count_objects(graph) -> int" placeholder="Micro-consigne">
-      </div>
-      <div style="display:flex; gap:8px; flex-wrap:wrap;">
-        <button class="btn" style="padding:7px 12px;" onclick="runGuidedStep(false)">Générer le micro-prompt cadré (LLM en ligne)</button>
-        <button class="btn-sec" onclick="runGuidedStep(true)">Exécuter avec mon serveur LLM local</button>
-      </div>
-      <textarea id="cog-code-out" style="height:85px; font-size:12px; margin-top:8px; display:none;"></textarea>
-    </div>
-  </div>
-
-  <!-- 5. DIAGNOSTIC MATÉRIEL & INSTALLATION LLM LOCAL -->
-  <div class="card">
-    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
-      <h3 style="margin:0; font-size:16px;">Configuration & Installation LLM Local (Adapté à votre PC)</h3>
-      <button class="btn-sec" onclick="checkHardwareLlm()">Actualiser le diagnostic</button>
-    </div>
-    <div id="hw-info" style="font-size:13px; margin-top:10px;">Chargement de la configuration matérielle...</div>
-    <div id="hw-install-box" style="display:none; margin-top:10px;" class="step">
-      <span class="step-title">Installation rapide recommandée pour votre machine :</span>
-      <textarea id="hw-cmds" style="height:85px; font-size:12px;"></textarea>
-      <button class="btn" style="margin-top:8px;" onclick="triggerGgufDownload()">Télécharger automatiquement le modèle GGUF recommandé</button>
-      <div id="hw-dl-msg" style="font-size:13px; margin-top:6px;"></div>
-    </div>
-  </div>
-
 </body>
 </html>"""
 
 
 HTML_SECONDARY = r"""<!DOCTYPE html>
-<html lang="fr">
+<html lang="fr" data-theme="auto">
 <head>
   <meta charset="utf-8">
   <title>democratic_ai — Outils Complémentaires</title>
   <style>
-    body { font-family: system-ui, -apple-system, sans-serif; max-width: 980px; margin: 20px auto; padding: 0 18px; background: #f1f5f9; color: #1e293b; }
-    header { background: linear-gradient(135deg, #0f172a, #1d4ed8); color: white; padding: 18px 24px; border-radius: 14px; margin-bottom: 18px; display: flex; justify-content: space-between; align-items: center; }
-    .nav-links a { color: white; text-decoration: none; padding: 6px 12px; border-radius: 8px; font-size: 12px; font-weight: 600; background: rgba(255,255,255,0.16); margin-left: 6px; }
-    .nav-links a.active { background: #38bdf8; color: #0f172a; }
-    .card { background: white; border: 1px solid #cbd5e1; border-radius: 14px; padding: 20px; margin-bottom: 18px; }
-    .btn { background: #2563eb; color: white; border: none; padding: 10px 16px; border-radius: 8px; font-weight: 600; cursor: pointer; }
-    select, textarea { width: 100%; padding: 8px; border: 1px solid #94a3b8; border-radius: 8px; margin-bottom: 10px; box-sizing: border-box; }
-    .ok { background: #dcfce7; color: #166534; padding: 12px; border-radius: 8px; margin-top: 10px; font-weight: 600; }
+    :root { --bg: #f8fafc; --surface: #ffffff; --text: #0f172a; --border: #cbd5e1; --primary: #2563eb; }
+    @media (prefers-color-scheme: dark) { html[data-theme="auto"] { --bg: #0b1120; --surface: #1e293b; --text: #f1f5f9; --border: #334155; --primary: #3b82f6; } }
+    html[data-theme="dark"] { --bg: #0b1120; --surface: #1e293b; --text: #f1f5f9; --border: #334155; --primary: #3b82f6; }
+    body { font-family: system-ui, sans-serif; max-width: 980px; margin: 20px auto; padding: 0 16px; background: var(--bg); color: var(--text); }
+    header { background: linear-gradient(135deg, #0f172a, #1e40af); color: white; padding: 16px 22px; border-radius: 14px; margin-bottom: 16px; display: flex; justify-content: space-between; align-items: center; }
+    header a { color: white; text-decoration: none; padding: 6px 12px; border-radius: 8px; font-size: 12px; font-weight: 600; background: rgba(255,255,255,0.16); margin-left: 6px; }
+    .card { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 20px; margin-bottom: 16px; }
+    .btn { background: var(--primary); color: white; border: none; padding: 9px 15px; border-radius: 8px; font-weight: 600; cursor: pointer; }
+    select, textarea { width: 100%; padding: 8px; border: 1px solid var(--border); border-radius: 8px; margin-bottom: 10px; box-sizing: border-box; background: var(--surface); color: var(--text); }
   </style>
   <script src="__VIZ_CDN__"></script>
 </head>
 <body>
   <header>
-    <div><h1 style="margin:0; font-size:20px;">democratic_ai — __TITLE__</h1></div>
-    <nav class="nav-links">
-      <a href="/?mode=architect">Architecte Code & Git</a>
-      <a href="/?mode=math" class="__ACT_MATH__">Labo Esquisses</a>
-      <a href="/?mode=apps" class="__ACT_APPS__">Outils CSV/Factures</a>
-    </nav>
+    <h1 style="margin:0; font-size:19px;">democratic_ai — __TITLE__</h1>
+    <div><a href="/?mode=architect">Retour Workbench</a></div>
   </header>
   <div class="card" style="display:__DISP_MATH__">
     <h2>Explorateur SVG des Esquisses Standard</h2>
@@ -455,9 +509,10 @@ HTML_SECONDARY = r"""<!DOCTYPE html>
     <textarea id="csv-a" style="height:70px;">email;nom;tel\nalice@test.fr;Alice;0601020304</textarea>
     <textarea id="csv-b" style="height:70px;">email;ville\nalice@test.fr;Paris\nbob@test.fr;Lyon</textarea>
     <button class="btn" onclick="mergeCsv()">Fusionner sur email</button>
-    <div id="csv-out"></div>
+    <pre id="csv-out"></pre>
   </div>
   <script>
+    document.documentElement.setAttribute("data-theme", localStorage.getItem("dai_theme") || "auto");
     async function loadViz() {
       const res = await fetch("/api/sketch-dot", { method: "POST", body: JSON.stringify({ preset: document.getElementById("viz-preset").value }) });
       const data = await res.json();
@@ -467,7 +522,7 @@ HTML_SECONDARY = r"""<!DOCTYPE html>
     async function mergeCsv() {
       const res = await fetch("/api/merge-csv", { method: "POST", body: JSON.stringify({ texte_a: document.getElementById("csv-a").value, texte_b: document.getElementById("csv-b").value, colonne_cle: "email" }) });
       const data = await res.json();
-      const out = document.getElementById("csv-out"); out.className = "ok"; out.innerHTML = `<pre>${data.csv_text}</pre>`;
+      document.getElementById("csv-out").innerText = data.csv_text;
     }
   </script>
 </body>
@@ -479,13 +534,13 @@ def _render_page(mode: str) -> str:
         return (
             HTML_SECONDARY
             .replace("__VIZ_CDN__", viz_cdn)
-            .replace("__TITLE__", "Labo Esquisses" if mode == "math" else "Outils Pratiques")
-            .replace("__ACT_MATH__", "active" if mode == "math" else "")
-            .replace("__ACT_APPS__", "active" if mode == "apps" else "")
+            .replace("__TITLE__", "Esquisses SVG" if mode == "math" else "Outils CSV")
             .replace("__DISP_MATH__", "block" if mode == "math" else "none")
             .replace("__DISP_APPS__", "block" if mode == "apps" else "none")
         )
     return HTML_ARCHITECT.replace("__VIZ_CDN__", viz_cdn)
+
+_WEB_MES = WebMemoryStore()
 
 class _AppHandler(BaseHTTPRequestHandler):
     def log_message(self, format: str, *args: object) -> None:
@@ -501,8 +556,15 @@ class _AppHandler(BaseHTTPRequestHandler):
     def do_POST(self) -> None:
         length = int(self.headers.get("Content-Length", "0"))
         body = json.loads(self.rfile.read(length).decode("utf-8"))
+        default_v1 = "http://" + "127.0.0.1" + ":" + "8080" + "/v1"
         try:
-            if self.path == "/api/clarify":
+            if self.path == "/api/apply-patch":
+                msg = apply_validated_patch(body.get("repo", "."), body.get("target_file", "core.py"), body.get("code", ""))
+                out = json.dumps({"ok": True, "message": msg}, ensure_ascii=False).encode("utf-8")
+            elif self.path == "/api/mes-memory":
+                res = _WEB_MES.record_and_recall(body.get("concept", "Concept"), body.get("pattern", "Pattern1"), body.get("nodes", []))
+                out = json.dumps({"ok": True, **res}, ensure_ascii=False).encode("utf-8")
+            elif self.path == "/api/clarify":
                 step = InteractiveConeClarifier(body.get("projections", {})).evaluate(body.get("known", {}))
                 out = json.dumps({"ok": True, "is_complete": step.is_complete, "missing": list(step.missing_slots), "next_question": step.next_question, "compiled_brief": step.compiled_brief}, ensure_ascii=False).encode("utf-8")
             elif self.path == "/api/synthesize":
@@ -513,20 +575,22 @@ class _AppHandler(BaseHTTPRequestHandler):
                 repo = body.get("repo", ".")
                 tfile = body.get("target_file", "core.py")
                 spec = body.get("spec", "")
-                use_llm = body.get("use_llm", False)
-                if not use_llm:
+                if not body.get("use_llm", False):
                     arch = audit_python_package(repo)
                     prompt = f"{arch.to_llm_context_prompt()}\n\nÉtape : {body.get('step_name', 'Implémentation')} -> `{tfile}`\nConsigne : {spec}"
                     out = json.dumps({"ok": True, "mode": "prompt", "prompt": prompt}, ensure_ascii=False).encode("utf-8")
                 else:
-                    llm_fn = make_openai_compat_backend(base_url=body.get("url", "http://127.0.0.1:8080/v1"), model=body.get("model", "qwen2.5-coder-1.5b-instruct"), json_mode=False)
-                    res = SketchGuidedCoder(repo).run_step(body.get("step_name", "Implémentation"), tfile, spec, llm_fn)
-                    out = json.dumps({"ok": True, "mode": "exec", "is_valid": res.is_valid, "code": res.code, "diagnostic": res.diagnostic}, ensure_ascii=False).encode("utf-8")
+                    llm_fn = make_openai_compat_backend(base_url=body.get("url", default_v1), model=body.get("model", "qwen2.5-coder-1.5b-instruct"), json_mode=False)
+                    if body.get("full_pipeline", False):
+                        steps = SketchGuidedCoder(repo).run_full_pipeline(tfile, spec, llm_fn)
+                        out = json.dumps({"ok": True, "mode": "pipeline", "steps": [asdict(s) for s in steps]}, ensure_ascii=False).encode("utf-8")
+                    else:
+                        res = SketchGuidedCoder(repo).run_step(body.get("step_name", "Implémentation"), tfile, spec, llm_fn)
+                        out = json.dumps({"ok": True, "mode": "exec", "is_valid": res.is_valid, "code": res.code, "diagnostic": res.diagnostic}, ensure_ascii=False).encode("utf-8")
             elif self.path == "/api/hw-llm":
                 out = json.dumps({"ok": True, **asdict(inspect_hardware_and_llm())}, ensure_ascii=False).encode("utf-8")
             elif self.path == "/api/hw-download":
-                path = download_recommended_gguf("models")
-                out = json.dumps({"ok": True, "path": path}, ensure_ascii=False).encode("utf-8")
+                out = json.dumps({"ok": True, "path": download_recommended_gguf("models")}, ensure_ascii=False).encode("utf-8")
             elif self.path == "/api/list-dirs":
                 cwd = Path.cwd()
                 candidates = ["."]
@@ -542,20 +606,16 @@ class _AppHandler(BaseHTTPRequestHandler):
                 rep = audit_uploaded_sources(body.get("pkg_name", "projet"), body.get("files", {}))
                 out = json.dumps({"ok": True, "package_name": rep.package_name, "is_valid": rep.is_valid, "modules": rep.modules, "imports": rep.imports, "cycles": rep.cycles, "layer_violations": rep.layer_violations, "dot": rep.to_dot(), "llm_prompt": rep.to_llm_context_prompt(), "test_scaffold": rep.generate_test_scaffold()}, ensure_ascii=False).encode("utf-8")
             elif self.path == "/api/simulate-patch":
-                fname = body.get("filename", "module.py")
-                pcode = body.get("code", "")
+                fname, pcode = body.get("filename", "module.py"), body.get("code", "")
                 rep = simulate_patch_on_package(body.get("repo", "."), fname, pcode, forbidden_deps=[("core", "web_ui"), ("core", "llm_agent"), ("logic", "web_ui")])
-                r_prompt = build_patch_repair_prompt(rep, fname, pcode)
-                out = json.dumps({"ok": True, "is_valid": rep.is_valid, "modules": rep.modules, "cycles": rep.cycles, "layer_violations": rep.layer_violations, "repair_prompt": r_prompt}, ensure_ascii=False).encode("utf-8")
+                out = json.dumps({"ok": True, "is_valid": rep.is_valid, "modules": rep.modules, "cycles": rep.cycles, "layer_violations": rep.layer_violations, "repair_prompt": build_patch_repair_prompt(rep, fname, pcode)}, ensure_ascii=False).encode("utf-8")
             elif self.path == "/api/git-diff":
                 diff = compare_with_git_head(body.get("repo", "."), forbidden_deps=[("core", "web_ui"), ("core", "llm_agent"), ("logic", "web_ui")])
-                out = json.dumps({"ok": True, "is_git_repo": diff.is_git_repo, "branch": diff.branch, "modified_files": diff.modified_files, "added_apis": diff.added_apis, "removed_apis": diff.removed_apis, "new_cycles": diff.new_cycles, "new_violations": diff.new_violations, "is_safe_to_push": diff.is_safe_to_push, "repair_prompt": diff.repair_prompt}, ensure_ascii=False).encode("utf-8")
+                out = json.dumps({"ok": True, **asdict(diff)}, ensure_ascii=False).encode("utf-8")
             elif self.path == "/api/git-rollback":
-                msg = git_rollback_working_tree(body.get("repo", "."))
-                out = json.dumps({"ok": True, "message": msg}, ensure_ascii=False).encode("utf-8")
+                out = json.dumps({"ok": True, "message": git_rollback_working_tree(body.get("repo", "."))}, ensure_ascii=False).encode("utf-8")
             elif self.path == "/api/git-push":
-                msg = git_commit_push(body.get("repo", "."), body.get("message", "feat: verified update"))
-                out = json.dumps({"ok": True, "message": msg}, ensure_ascii=False).encode("utf-8")
+                out = json.dumps({"ok": True, "message": git_commit_push(body.get("repo", "."), body.get("message", "feat: verified update"))}, ensure_ascii=False).encode("utf-8")
             elif self.path == "/api/sketch-dot":
                 sk, _ = getattr(StandardSketches, body.get("preset", "group"))()
                 out = json.dumps({"ok": True, "dot": sk.to_dot(include_identities=False)}, ensure_ascii=False).encode("utf-8")

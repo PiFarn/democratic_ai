@@ -180,3 +180,36 @@ class SketchGuidedCoder:
             if not res.is_valid:
                 break
         return results
+
+from pathlib import Path
+from .mes import MemoryEvolutiveSystem, Object, Pattern
+
+def apply_validated_patch(repo_dir: str, target_file: str, code: str) -> str:
+    """Écrit le code sur le disque UNIQUEMENT s'il passe la validation architecturale."""
+    sim = simulate_patch_on_package(repo_dir, target_file, code)
+    if not sim.is_valid:
+        raise ValueError("Refus d'écriture : le code viole l'architecture du projet.")
+    root = Path(repo_dir).resolve()
+    sub_pkg = root / root.name
+    target_dir = sub_pkg if sub_pkg.is_dir() else root
+    dest = target_dir / Path(target_file).name
+    dest.write_text(code, encoding="utf-8")
+    return f"Fichier écrit avec succès et certifié sain : {dest}"
+
+class WebMemoryStore:
+    """Façade simple autour de MemoryEvolutiveSystem pour l'interface web."""
+    def __init__(self) -> None:
+        self.mes = MemoryEvolutiveSystem()
+
+    def record_and_recall(self, concept: str, pattern_name: str, nodes: list[str]) -> dict[str, object]:
+        self.mes.consolidate_new_observations(nodes, [])
+        pat = Pattern(pattern_name, 0, tuple(Object(n) for n in nodes))
+        col = self.mes.bind_pattern_to_concept(concept, pat)
+        analogues = [p.name for p in self.mes.find_analogous_patterns(pattern_name)]
+        return {
+            "time_step": self.mes.current_time,
+            "concept": concept,
+            "level": col.level,
+            "total_patterns": len(col.patterns),
+            "analogous_patterns": analogues,
+        }
