@@ -160,3 +160,23 @@ class SketchGuidedCoder:
             prompt = f"{base_prompt}\n\n{last_diag}"
 
         return MicroStepResult(step_name, target_file, False, "", last_diag)
+
+    def run_full_pipeline(
+        self,
+        target_file: str,
+        feature_spec: str,
+        llm_fn: Callable[[str], str],
+    ) -> list[MicroStepResult]:
+        """Enchaîne automatiquement : 1. Interfaces/Signatures -> 2. Implémentation -> 3. Tests."""
+        steps = [
+            ("1. Interfaces & Signatures", target_file, f"Écris uniquement les signatures/classes/types sans logique complexe pour : {feature_spec}"),
+            ("2. Implémentation", target_file, f"Implémente la logique complète pour : {feature_spec}"),
+            ("3. Tests unitaires", f"test_{target_file}", f"Écris les tests pytest pour : {feature_spec}"),
+        ]
+        results: list[MicroStepResult] = []
+        for s_name, f_name, spec in steps:
+            res = self.run_step(s_name, f_name, spec, llm_fn)
+            results.append(res)
+            if not res.is_valid:
+                break
+        return results

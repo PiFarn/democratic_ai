@@ -3,6 +3,7 @@ import json
 import sys
 from typing import Any
 
+from .mes import MemoryEvolutiveSystem, Object, Pattern
 from .agent_orchestrator import InteractiveConeClarifier, PatchworkWebSynthesizer
 from .code_architect import (
     audit_python_package,
@@ -64,7 +65,18 @@ MCP_TOOLS = [
             "required": ["step_name", "target_file", "specification"],
         },
     },
+    {
+        "name": "mes_recall",
+        "description": "Enregistre ou rappelle un pattern analogue dans le Système Évolutif à Mémoire (MES).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"concept": {"type": "string"}, "pattern_name": {"type": "string"}, "nodes": {"type": "array", "items": {"type": "string"}}},
+            "required": ["concept", "pattern_name", "nodes"],
+        },
+    },
 ]
+
+_GLOBAL_MES = MemoryEvolutiveSystem()
 
 def handle_mcp_request(req: dict[str, Any]) -> dict[str, Any] | None:
     method = req.get("method", "")
@@ -100,6 +112,12 @@ def handle_mcp_request(req: dict[str, Any]) -> dict[str, Any] | None:
             elif name == "synthesize_sources":
                 raw_sources = {k: [tuple(t) for t in v] for k, v in args["sources_facts"].items()}
                 text = PatchworkWebSynthesizer().synthesize(raw_sources).compact_llm_context
+            elif name == "mes_recall":
+                _GLOBAL_MES.consolidate_new_observations(args["nodes"], [])
+                pat = Pattern(args["pattern_name"], 0, tuple(Object(n) for n in args["nodes"]))
+                _GLOBAL_MES.bind_pattern_to_concept(args["concept"], pat)
+                analogues = [p.name for p in _GLOBAL_MES.find_analogous_patterns(args["pattern_name"])]
+                text = f"Concept '{args['concept']}' consolidé. Patterns analogues : {analogues}"
             elif name == "guided_code_step":
                 repo = args.get("repo_dir", ".")
                 pcode = args.get("proposed_code", "").strip()
