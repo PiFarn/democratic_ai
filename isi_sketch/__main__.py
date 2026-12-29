@@ -3,6 +3,7 @@ import argparse
 import sys
 
 from .core import Object
+from .web_ui import launch_web_ui
 from .cql import export_migration_report, migrate_pi, migrate_pullback, migrate_sigma
 from .io import load_functor_json, load_model_json, load_sketch_json, save_model_json, save_sketch_json
 from .library import StandardSketches, export_isomorphism_comparison, find_isomorphism
@@ -43,6 +44,10 @@ def main(argv: list[str] | None = None) -> int:
     p_cmp.add_argument("--op", required=True, help="Nom de l'opération binaire (ex: m).")
     p_cmp.add_argument("-o", "--output", default="comparison.html")
 
+    # 0. ui
+    p_ui = sub.add_parser("ui", help="Lance l'interface web locale des assistants pratiques.")
+    p_ui.add_argument("--port", type=int, default=8500)
+
     # 6. migrate
     p_mig = sub.add_parser("migrate", help="Exécute une migration de données fonctorielle (delta, sigma, pi).")
     p_mig.add_argument("--kind", choices=["delta", "sigma", "pi"], required=True, help="Type de migration.")
@@ -62,7 +67,9 @@ def main(argv: list[str] | None = None) -> int:
         raise ValueError("Spécifiez --preset ou --file.")
 
     try:
-        if args.command == "info":
+        if args.command == "ui":
+            launch_web_ui(port=args.port)
+        elif args.command == "info":
             sk = get_sketch(args.preset, args.file)
             print(f"Objets ({len(sk.objects)}) : {sorted(o.value for o in sk.objects)}")
             print(f"Flèches ({len(sk.arrows)}) : {len(sk.arrows)} flèches saturées")

@@ -69,3 +69,16 @@ python examples/ai_neuro_symbolic_agent.py --backend browser
 * **Sémantique effective des Trames (`trames.py`)** : Évaluation des opérateurs de prolongement $a_h, b_h$ via `TrameSemantics` (*Diagrammes* 18).
 * **Standards & Protocoles de Patchworks (`patchworks.py`)** : `TransformationStandard` et `ComparisonProtocol` (*Diagrammes* 29).
 * **Classification de théories (`logic.py`)** : Détection automatique des théories équationnelles, substantiellement algébriques, existentielles ou géométriques (`classify_theory`, Molinier Chap. 2.5).
+
+## Interface Web Grand Public (Zéro Code)
+
+Lancez l'assistant graphique interactif directement dans votre navigateur :
+
+```bash
+python -m isi_sketch ui
+```
+
+Cet assistant permet à tout utilisateur non averti de :
+1. **Fusionner et dédupliquer deux fichiers Excel / CSV** (virgule ou point-virgule) avec aperçu et téléchargement direct.
+2. **Auditer ses devis et factures** (détection des doublons et incohérences client/devise).
+3. **Vérifier un planning d'étapes** (détection des dépendances manquantes ou boucles bloquantes).

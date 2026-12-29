@@ -105,3 +105,5 @@ from .enriched import JTensorSystem, JEnrichedSystem
 from .trames import TrameSemantics
 from .patchworks import TransformationStandard, ComparisonProtocol
 from .logic import classify_theory, semantize_cocones
+
+from .apps import AuditResult, auditer_factures, fusionner_listes_csv, verifier_planning
