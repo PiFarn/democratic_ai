@@ -349,3 +349,56 @@ def install_git_pre_push_hook(repo_dir: str = ".") -> str:
     hook_file.write_text(hook_script, encoding="utf-8")
     hook_file.chmod(0o755)
     return f"Hook Git pre-push installé dans {hook_file}"
+
+def build_patch_repair_prompt(
+    report: ArchitectureReport,
+    target_filename: str,
+    proposed_code: str,
+) -> str:
+    """
+    Génère des propositions concrètes de refactoring et un prompt prêt à copier
+    pour aiguiller un LLM externe lorsqu'un patch proposé est rejeté.
+    """
+    if report.is_valid:
+        return ""
+
+    # Extraire les fonctions/classes proposées dans le patch pour ne pas les perdre
+    added_symbols: list[str] = []
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", SyntaxWarning)
+        try:
+            tree = ast.parse(proposed_code, filename=target_filename)
+            for node in ast.walk(tree):
+                if isinstance(node, (ast.FunctionDef, ast.ClassDef)) and not node.name.startswith("_"):
+                    added_symbols.append(node.name)
+        except SyntaxError:
+            pass
+
+    mod_stem = Path(target_filename).stem
+    lines = [
+        f"Le code proposé pour `{target_filename}` a été rejeté par le garde-fou architectural `{report.package_name}`.",
+        "",
+        "Problèmes détectés :",
+    ]
+    for viol in report.layer_violations:
+        lines.append(f"  - {viol}")
+    for cyc in report.cycles:
+        lines.append(f"  - Cycle d'imports créé : {' -> '.join(cyc)}")
+
+    lines.append("\nSolutions recommandées (choisis l'une des deux approches) :")
+    # Identifier les modules cibles fautifs
+    bad_targets: list[str] = []
+    for u, v in report.imports:
+        if u == mod_stem and any(v in cyc for cyc in report.cycles):
+            bad_targets.append(v)
+    for viol in report.layer_violations:
+        if "importe '" in viol:
+            bad_targets.append(viol.split("importe '")[1].split("'")[0])
+
+    unique_bad = sorted(set(bad_targets))
+    if unique_bad:
+        lines.append(f"  1. DÉPLACER LE CODE : Déplace les fonctions ({', '.join(added_symbols) or 'nouvelles fonctions'}) hors de `{target_filename}` vers `{unique_bad[0]}.py` (qui a déjà le droit d'importer `{mod_stem}`).")
+    lines.append(f"  2. INVERSION DE DÉPENDANCE : Supprime tout import de {', '.join(unique_bad) or 'haut niveau'} dans `{target_filename}`, et passe plutôt une fonction callback en paramètre.")
+    if added_symbols:
+        lines.append(f"\nImpératif : Conserve exactement les fonctionnalités suivantes : {', '.join(added_symbols)}.")
+    return "\n".join(lines)

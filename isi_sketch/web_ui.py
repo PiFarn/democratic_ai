@@ -13,6 +13,7 @@ from .code_architect import (
     compare_with_git_head,
     git_commit_push,
     git_rollback_working_tree,
+    build_patch_repair_prompt,
     simulate_patch_on_package,
 )
 from .library import StandardSketches
@@ -125,6 +126,13 @@ HTML_ARCHITECT = r"""<!DOCTYPE html>
     </div>
     <textarea id="sim-code" style="height:85px; font-size:12px;" placeholder="Collez ici le code Python généré par ChatGPT / Claude / Qwen..."></textarea>
     <div id="sim-out"></div>
+    <div id="sim-repair-box" style="display:none; margin-top:12px; background:#fef2f2; border:1px solid #fca5a5; padding:12px; border-radius:10px;">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+        <strong style="color:#991b1b; font-size:13px;">Solution proposée & Prompt d'aiguillage pour votre LLM externe :</strong>
+        <button class="btn-sec" onclick="copyText('sim-repair-prompt')">Copier le prompt</button>
+      </div>
+      <textarea id="sim-repair-prompt" style="height:125px; font-size:12px;"></textarea>
+    </div>
   </div>
 
   <!-- 3. PROMPTS IA & SQUELETTE DE TESTS -->
@@ -240,9 +248,15 @@ HTML_ARCHITECT = r"""<!DOCTYPE html>
       const box = document.getElementById("sim-out");
       if (!data.ok) { box.className = "err"; box.innerText = "❌ " + data.error; return; }
       box.className = data.is_valid ? "ok" : "err";
-      box.innerHTML = data.is_valid
-        ? `✅ Code compatible avec l'architecture (${data.modules.length} modules, 0 cycle, 0 violation) !`
-        : `❌ Code rejeté : ${[...data.layer_violations, ...data.cycles.map(c => "Cycle: " + c.join(" -> "))].join(" | ")}`;
+      const rBox = document.getElementById("sim-repair-box");
+      if (data.is_valid) {
+        box.innerHTML = `✅ Code compatible avec l'architecture (${data.modules.length} modules, 0 cycle, 0 violation) !`;
+        rBox.style.display = "none";
+      } else {
+        box.innerHTML = `❌ Code rejeté : ${[...data.layer_violations, ...data.cycles.map(c => "Cycle: " + c.join(" -> "))].join(" | ")}`;
+        rBox.style.display = "block";
+        document.getElementById("sim-repair-prompt").value = data.repair_prompt || "";
+      }
     }
 
     async function doGitRollback() {
@@ -379,8 +393,11 @@ class _AppHandler(BaseHTTPRequestHandler):
                 rep = audit_uploaded_sources(body.get("pkg_name", "projet"), body.get("files", {}))
                 out = json.dumps({"ok": True, "package_name": rep.package_name, "is_valid": rep.is_valid, "modules": rep.modules, "imports": rep.imports, "cycles": rep.cycles, "layer_violations": rep.layer_violations, "dot": rep.to_dot(), "llm_prompt": rep.to_llm_context_prompt(), "test_scaffold": rep.generate_test_scaffold()}, ensure_ascii=False).encode("utf-8")
             elif self.path == "/api/simulate-patch":
-                rep = simulate_patch_on_package(body.get("repo", "."), body.get("filename", "module.py"), body.get("code", ""), forbidden_deps=[("core", "web_ui"), ("core", "llm_agent"), ("logic", "web_ui")])
-                out = json.dumps({"ok": True, "is_valid": rep.is_valid, "modules": rep.modules, "cycles": rep.cycles, "layer_violations": rep.layer_violations}, ensure_ascii=False).encode("utf-8")
+                fname = body.get("filename", "module.py")
+                pcode = body.get("code", "")
+                rep = simulate_patch_on_package(body.get("repo", "."), fname, pcode, forbidden_deps=[("core", "web_ui"), ("core", "llm_agent"), ("logic", "web_ui")])
+                r_prompt = build_patch_repair_prompt(rep, fname, pcode)
+                out = json.dumps({"ok": True, "is_valid": rep.is_valid, "modules": rep.modules, "cycles": rep.cycles, "layer_violations": rep.layer_violations, "repair_prompt": r_prompt}, ensure_ascii=False).encode("utf-8")
             elif self.path == "/api/git-diff":
                 diff = compare_with_git_head(body.get("repo", "."), forbidden_deps=[("core", "web_ui"), ("core", "llm_agent"), ("logic", "web_ui")])
                 out = json.dumps({"ok": True, "is_git_repo": diff.is_git_repo, "branch": diff.branch, "modified_files": diff.modified_files, "added_apis": diff.added_apis, "removed_apis": diff.removed_apis, "new_cycles": diff.new_cycles, "new_violations": diff.new_violations, "is_safe_to_push": diff.is_safe_to_push, "repair_prompt": diff.repair_prompt}, ensure_ascii=False).encode("utf-8")
