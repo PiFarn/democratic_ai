@@ -46,3 +46,46 @@ def test_code_architect_ast_audit_and_plan_guardrail():
         lambda _: '{"tables": {"Module": ["library"], "Feature": ["svg"], "UnitTest": ["test_svg"]}, "relations": {"feature_module": {"svg": "library"}, "test_feature": {"test_svg": "svg"}, "test_module": {"test_svg": "library"}}}',
     )
     assert ok_rep.is_valid is True
+
+def test_multilanguage_architecture_audit(tmp_path):
+    from isi_sketch.code_architect import audit_python_package
+
+    # Projet C++ avec cycle d includes
+    cpp_dir = tmp_path / "engine_cpp"
+    cpp_dir.mkdir()
+    (cpp_dir / "tensor.hpp").write_text('#include "graph.hpp"\nstruct Tensor { int size; };\n', encoding="utf-8")
+    (cpp_dir / "graph.hpp").write_text('#include "tensor.hpp"\nclass Graph {};\n', encoding="utf-8")
+
+    rep_cpp = audit_python_package(str(cpp_dir))
+    assert "C/C++" in rep_cpp.languages
+    assert rep_cpp.is_valid is False
+    assert len(rep_cpp.cycles) >= 1
+
+    # Projet Rust sain
+    rs_dir = tmp_path / "rust_core"
+    rs_dir.mkdir()
+    (rs_dir / "lib.rs").write_text("use crate::sketch;\npub fn run() {}\n", encoding="utf-8")
+    (rs_dir / "sketch.rs").write_text("pub struct Sketch {}\n", encoding="utf-8")
+
+    rep_rs = audit_python_package(str(rs_dir))
+    assert "Rust" in rep_rs.languages
+    assert rep_rs.is_valid is True
+
+def test_multilanguage_architecture_audit(tmp_path):
+    from isi_sketch.code_architect import audit_python_package
+
+    cpp_dir = tmp_path / "engine_cpp"
+    cpp_dir.mkdir()
+    (cpp_dir / "tensor.hpp").write_text('#include "graph.hpp"\nstruct Tensor { int size; };\n', encoding="utf-8")
+    (cpp_dir / "graph.hpp").write_text('#include "tensor.hpp"\nclass Graph {};\n', encoding="utf-8")
+
+    rep_cpp = audit_python_package(str(cpp_dir))
+    assert "C/C++" in rep_cpp.languages and rep_cpp.is_valid is False
+
+    rs_dir = tmp_path / "rust_core"
+    rs_dir.mkdir()
+    (rs_dir / "lib.rs").write_text("use crate::sketch;\npub fn run() {}\n", encoding="utf-8")
+    (rs_dir / "sketch.rs").write_text("pub struct Sketch {}\n", encoding="utf-8")
+
+    rep_rs = audit_python_package(str(rs_dir))
+    assert "Rust" in rep_rs.languages and rep_rs.is_valid is True

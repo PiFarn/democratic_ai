@@ -116,3 +116,10 @@ from .ai_discovery import (
 )
 
 from .code_architect import ArchitectureReport, audit_python_package, build_code_architecture_schema
+
+from .mes import (
+    ConceptColimit,
+    MemoryEvolutiveSystem,
+    Pattern,
+    TransitionFunctor,
+)

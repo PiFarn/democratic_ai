@@ -126,7 +126,7 @@ HTML_ARCHITECT = r"""<!DOCTYPE html>
       <div>
         <label style="font-size:12px; font-weight:600;">1. Parcourir un fichier (.py) ou choisir un module cible :</label>
         <div style="display:flex; gap:8px; margin-top:4px;">
-          <input type="file" id="sim-file-picker" accept=".py" onchange="pickSimFile(this)">
+          <input type="file" id="sim-file-picker" accept=".py,.c,.h,.cpp,.hpp,.js,.ts,.tsx,.rs,.go,.java" onchange="pickSimFile(this)">
           <select id="sim-file" style="max-width:190px;"><option value="core.py">core.py</option></select>
         </div>
       </div>
@@ -243,7 +243,7 @@ HTML_ARCHITECT = r"""<!DOCTYPE html>
     }
 
     async function handleFolderUpload(input) {
-      const files = Array.from(input.files || []).filter(f => f.name.endsWith(".py") && !f.webkitRelativePath.includes(".venv"));
+      const files = Array.from(input.files || []).filter(f => /\.(py|c|h|cpp|cc|hpp|js|jsx|ts|tsx|rs|go|java)$/i.test(f.name) && !f.webkitRelativePath.includes(".venv"));
       if (!files.length) return;
       const pkgName = files[0].webkitRelativePath.split("/")[0] || "projet";
       const filesMap = {};
@@ -458,7 +458,7 @@ class _AppHandler(BaseHTTPRequestHandler):
                 candidates = ["."]
                 if cwd.parent.exists():
                     for sub in sorted(cwd.parent.iterdir()):
-                        if sub.is_dir() and not sub.name.startswith(".") and sub != cwd and list(sub.rglob("*.py")):
+                        if sub.is_dir() and not sub.name.startswith(".") and sub != cwd and any(p.suffix in {".py", ".cpp", ".c", ".ts", ".js", ".rs", ".go", ".java"} for p in sub.rglob("*")):
                             candidates.append(str(sub))
                 out = json.dumps({"ok": True, "dirs": candidates}, ensure_ascii=False).encode("utf-8")
             elif self.path == "/api/code-audit":
