@@ -253,163 +253,165 @@ def _render_ui_html(mode: str = "ai") -> str:
     let csvContentA = "", csvContentB = "";
 
     function openTab(id, btn) {{
-      btn.parentElement.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
-      btn.parentElement.parentElement.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
-      document.getElementById(id).classList.add('active');
-      btn.classList.add('active');
+      const container = btn.closest("div").parentElement;
+      container.querySelectorAll(":scope > .tabs > .tab-btn").forEach(b => b.classList.remove("active"));
+      container.querySelectorAll(":scope > .panel").forEach(p => p.classList.remove("active"));
+      document.getElementById(id).classList.add("active");
+      btn.classList.add("active");
     }}
 
     async function runCodeAudit() {{
-      const box = document.getElementById('arch-out');
-      const res = await fetch('/api/code-audit', {{ method: 'POST', body: JSON.stringify({{ pkg: document.getElementById('arch-pkg').value }}) }});
+      const box = document.getElementById("arch-out");
+      const res = await fetch("/api/code-audit", {{ method: "POST", body: JSON.stringify({{ pkg: document.getElementById("arch-pkg").value }}) }});
       const data = await res.json();
-      box.className = data.is_valid ? 'ok' : 'err';
+      box.className = data.is_valid ? "ok" : "err";
       box.innerHTML = data.is_valid
         ? `✅ Architecture saine : <strong>${{data.modules.length}} modules</strong>, <strong>${{data.imports.length}} imports internes</strong>, 0 cycle, 0 violation.`
         : `❌ Anomalies : ${{[...data.layer_violations, ...data.cycles.map(c => "Cycle: " + c.join(" -> "))].join(" | ")}}`;
     }}
 
     async function runCodePlan() {{
-      const box = document.getElementById('code-plan-out');
-      box.className = 'step'; box.innerText = '⏳ Validation catégorique du plan de code en cours...';
-      const res = await fetch('/api/code-plan', {{ method: 'POST', body: JSON.stringify({{ url: document.getElementById('ai-url').value, model: document.getElementById('ai-model').value, text: document.getElementById('code-spec').value }}) }});
+      const box = document.getElementById("code-plan-out");
+      box.className = "step"; box.innerText = "⏳ Validation catégorique du plan de code en cours...";
+      const res = await fetch("/api/code-plan", {{ method: "POST", body: JSON.stringify({{ url: document.getElementById("ai-url").value, model: document.getElementById("ai-model").value, text: document.getElementById("code-spec").value }}) }});
       const data = await res.json();
-      if (!data.ok) {{ box.className = 'err'; box.innerText = '❌ ' + (data.error || data.error_message); return; }}
-      const rowsHtml = Object.entries(data.tables).map(([k, v]) => `<li><strong>${{k}}</strong> : ${{v.join(', ')}}</li>`).join('');
-      box.className = 'ok'; box.innerHTML = `✅ Plan de développement certifié cohérent !<ul>${{rowsHtml}}</ul>`;
+      if (!data.ok) {{ box.className = "err"; box.innerText = "❌ " + (data.error || data.error_message); return; }}
+      const rowsHtml = Object.entries(data.tables).map(([k, v]) => `<li><strong>${{k}}</strong> : ${{v.join(", ")}}</li>`).join("");
+      box.className = "ok"; box.innerHTML = `✅ Plan de développement certifié cohérent !<ul>${{rowsHtml}}</ul>`;
     }}
 
     async function runDiscovery() {{
-      const box = document.getElementById('disc-out');
-      const res = await fetch('/api/discover', {{ method: 'POST', body: document.getElementById('disc-json').value }});
+      const box = document.getElementById("disc-out");
+      const res = await fetch("/api/discover", {{ method: "POST", body: document.getElementById("disc-json").value }});
       const data = await res.json();
-      if (!data.ok) {{ box.className = 'err'; box.innerText = '❌ ' + data.error; return; }}
-      box.className = 'ok';
-      box.innerHTML = `✅ Esquisse induite (${{data.theory_class}}) !<ul><li><strong>Clés d'unicité :</strong> ${{data.discovered_keys.join(', ') || 'aucune'}}</li><li><strong>Patterns :</strong> ${{data.discovered_equations.join(' ; ') || 'aucun'}}</li><li><strong>Axiomes :</strong><pre style="font-size:12px;">${{data.logical_axioms.join('\\n')}}</pre></li></ul>`;
+      if (!data.ok) {{ box.className = "err"; box.innerText = "❌ " + data.error; return; }}
+      box.className = "ok";
+      box.innerHTML = `✅ Esquisse induite (${{data.theory_class}}) !<ul><li><strong>Clés d'unicité :</strong> ${{data.discovered_keys.join(", ") || "aucune"}}</li><li><strong>Patterns :</strong> ${{data.discovered_equations.join(" ; ") || "aucun"}}</li><li><strong>Axiomes :</strong><pre style="font-size:12px;">${{data.logical_axioms.join("\\n")}}</pre></li></ul>`;
     }}
 
     async function runAiExtract() {{
-      const box = document.getElementById('ai-out');
-      box.className = 'step'; box.innerText = '⏳ Extraction en cours...';
-      const res = await fetch('/api/ai-extract', {{ method: 'POST', body: JSON.stringify({{ url: document.getElementById('ai-url').value, model: document.getElementById('ai-model').value, text: document.getElementById('ai-text').value }}) }});
+      const box = document.getElementById("ai-out");
+      box.className = "step"; box.innerText = "⏳ Extraction en cours...";
+      const res = await fetch("/api/ai-extract", {{ method: "POST", body: JSON.stringify({{ url: document.getElementById("ai-url").value, model: document.getElementById("ai-model").value, text: document.getElementById("ai-text").value }}) }});
       const data = await res.json();
-      if (!data.ok) {{ box.className = 'err'; box.innerText = '❌ ' + (data.error || data.error_message); return; }}
-      const rowsHtml = Object.entries(data.tables).map(([k, v]) => `<li><strong>${{k}}</strong> : ${{v.join(', ') || '(aucun)'}}</li>`).join('');
-      box.className = 'ok'; box.innerHTML = `✅ Extraction certifiée !<ul>${{rowsHtml}}</ul>`;
+      if (!data.ok) {{ box.className = "err"; box.innerText = "❌ " + (data.error || data.error_message); return; }}
+      const rowsHtml = Object.entries(data.tables).map(([k, v]) => `<li><strong>${{k}}</strong> : ${{v.join(", ") || "(aucun)"}}</li>`).join("");
+      box.className = "ok"; box.innerHTML = `✅ Extraction certifiée !<ul>${{rowsHtml}}</ul>`;
     }}
 
     async function runPatchworkAlign() {{
-      const box = document.getElementById('pw-out');
-      const res = await fetch('/api/patchwork-align', {{ method: 'POST', body: document.getElementById('pw-json').value }});
+      const box = document.getElementById("pw-out");
+      const res = await fetch("/api/patchwork-align", {{ method: "POST", body: document.getElementById("pw-json").value }});
       const data = await res.json();
-      if (!data.ok) {{ box.className = 'err'; box.innerText = '❌ ' + data.error; return; }}
-      box.className = 'ok'; box.innerHTML = `✅ Alignement validé par C-connexion en zigzag !<br>Trame Monde Ouvert — Inconnus : <strong>${{data.unknown.join(', ')}}</strong>`;
+      if (!data.ok) {{ box.className = "err"; box.innerText = "❌ " + data.error; return; }}
+      box.className = "ok"; box.innerHTML = `✅ Alignement validé par C-connexion en zigzag !<br>Trame Monde Ouvert — Inconnus : <strong>${{data.unknown.join(", ")}}</strong>`;
     }}
 
     async function loadSketchViz() {{
-      const preset = document.getElementById('viz-preset').value;
-      const canvas = document.getElementById('viz-canvas');
-      const res = await fetch('/api/sketch-dot', {{ method: 'POST', body: JSON.stringify({{ preset }}) }});
+      const preset = document.getElementById("viz-preset").value;
+      const canvas = document.getElementById("viz-canvas");
+      const res = await fetch("/api/sketch-dot", {{ method: "POST", body: JSON.stringify({{ preset }}) }});
       const data = await res.json();
-      document.getElementById('viz-meta').innerHTML = `<strong>Objets :</strong> ${{data.objects.join(', ')}} | <strong>Flèches :</strong> ${{data.num_arrows}} | <strong>Cônes :</strong> ${{data.num_cones}}`;
-      if (window.Viz) {{ const viz = await Viz.instance(); canvas.innerHTML = ''; canvas.appendChild(viz.renderSVGElement(data.dot)); }}
+      document.getElementById("viz-meta").innerHTML = `<strong>Objets :</strong> ${{data.objects.join(", ")}} | <strong>Flèches :</strong> ${{data.num_arrows}} | <strong>Cônes :</strong> ${{data.num_cones}}`;
+      if (window.Viz) {{ const viz = await Viz.instance(); canvas.innerHTML = ""; canvas.appendChild(viz.renderSVGElement(data.dot)); }}
     }}
 
     async function runGroupIso() {{
-      const box = document.getElementById('iso-out');
-      const res = await fetch('/api/math-iso', {{ method: 'POST', body: JSON.stringify({{ g1: document.getElementById('iso-g1').value, g2: document.getElementById('iso-g2').value }}) }});
+      const box = document.getElementById("iso-out");
+      const res = await fetch("/api/math-iso", {{ method: "POST", body: JSON.stringify({{ g1: document.getElementById("iso-g1").value, g2: document.getElementById("iso-g2").value }}) }});
       const data = await res.json();
-      box.className = data.isomorphic ? 'ok' : 'err';
-      box.innerHTML = data.isomorphic ? `✅ Groupes ISOMORPHES ! Bijection trouvée : <code>${{JSON.stringify(data.bijection)}}</code>` : `❌ NON-ISOMORPHES (invariants d'endomorphismes incompatibles).`;
+      box.className = data.isomorphic ? "ok" : "err";
+      box.innerHTML = data.isomorphic ? `✅ Groupes ISOMORPHES ! Bijection : <code>${{JSON.stringify(data.bijection)}}</code>` : "❌ NON-ISOMORPHES.";
     }}
 
     async function runMathLogic() {{
-      const box = document.getElementById('logic-out');
-      const res = await fetch('/api/math-logic', {{ method: 'POST', body: JSON.stringify({{ kind: document.getElementById('logic-preset').value }}) }});
+      const box = document.getElementById("logic-out");
+      const res = await fetch("/api/math-logic", {{ method: "POST", body: JSON.stringify({{ kind: document.getElementById("logic-preset").value }}) }});
       const data = await res.json();
-      box.className = 'ok';
-      box.innerHTML = `✅ Classification Molinier : <strong>${{data.theory_class}}</strong><br>Produits tensoriels de Lair sur G2 : creux=${{data.tensor_sq}}, plein=${{data.tensor_full}}, cartésien=${{data.tensor_cart}} flèches.<pre style="font-size:12px;">${{data.formulas.join('\\n')}}</pre>`;
+      box.className = "ok";
+      box.innerHTML = `✅ Classification Molinier : <strong>${{data.theory_class}}</strong><br>Tenseurs Lair sur G2 : creux=${{data.tensor_sq}}, plein=${{data.tensor_full}}, cartésien=${{data.tensor_cart}} flèches.<pre style="font-size:12px;">${{data.formulas.join("\\n")}}</pre>`;
     }}
 
     function updateColumnDropdown() {{
-      const sel = document.getElementById('csv-key-col');
+      const sel = document.getElementById("csv-key-col");
       const cols = new Set();
       [csvContentA, csvContentB].forEach(txt => {{
         if (!txt.trim()) return;
-        const firstLine = txt.trim().split(/\\r?\\n/)[0];
-        const sep = (firstLine.split(';').length > firstLine.split(',').length) ? ';' : ',';
-        firstLine.split(sep).forEach(c => {{ const clean = c.replace(/^"|"$/g, '').trim(); if (clean) cols.add(clean); }});
+        const firstLine = txt.trim().split(/\r?\\n/)[0];
+        const sep = (firstLine.split(";").length > firstLine.split(",").length) ? ";" : ",";
+        firstLine.split(sep).forEach(c => {{ const clean = c.replace(/^"|"$/g, "").trim(); if (clean) cols.add(clean); }});
       }});
-      if (cols.size > 0) sel.innerHTML = Array.from(cols).map(c => `<option value="${{c}}">${{c}}</option>`).join('');
+      if (cols.size > 0) sel.innerHTML = Array.from(cols).map(c => `<option value="${{c}}">${{c}}</option>`).join("");
     }}
 
     function readCsvFile(input, which) {{
       const file = input.files[0]; if (!file) return;
       const reader = new FileReader();
       reader.onload = e => {{
-        if (which === 'a') {{ csvContentA = e.target.result; document.getElementById('info-a').innerText = "✅ " + file.name; }}
-        else {{ csvContentB = e.target.result; document.getElementById('info-b').innerText = "✅ " + file.name; }}
+        if (which === "a") {{ csvContentA = e.target.result; document.getElementById("info-a").innerText = "✅ " + file.name; }}
+        else {{ csvContentB = e.target.result; document.getElementById("info-b").innerText = "✅ " + file.name; }}
         updateColumnDropdown();
       }};
-      reader.readAsText(file, 'UTF-8');
+      reader.readAsText(file, "UTF-8");
     }}
 
     function loadCsvDemo() {{
-      csvContentA = "email;nom;telephone\nalice@exemple.fr;Alice Martin;06 11 22 33 44\nbob@exemple.fr;Bob Durand;06 55 66 77 88";
-      csvContentB = "email;ville;statut\nalice@exemple.fr;Paris;Client VIP\ncharlie@exemple.fr;Lyon;Nouveau";
-      document.getElementById('info-a').innerText = "✅ Exemple Liste A chargé";
-      document.getElementById('info-b').innerText = "✅ Exemple Liste B chargé";
+      csvContentA = "email;nom;telephone\\nalice@exemple.fr;Alice Martin;06 11 22 33 44\\nbob@exemple.fr;Bob Durand;06 55 66 77 88";
+      csvContentB = "email;ville;statut\\nalice@exemple.fr;Paris;Client VIP\\ncharlie@exemple.fr;Lyon;Nouveau";
+      document.getElementById("info-a").innerText = "✅ Exemple Liste A chargé";
+      document.getElementById("info-b").innerText = "✅ Exemple Liste B chargé";
       updateColumnDropdown();
     }}
 
     async function runCsvMerge() {{
-      const box = document.getElementById('csv-result');
-      const res = await fetch('/api/merge-csv', {{ method: 'POST', body: JSON.stringify({{ texte_a: csvContentA, texte_b: csvContentB, colonne_cle: document.getElementById('csv-key-col').value }}) }});
+      const box = document.getElementById("csv-result");
+      const res = await fetch("/api/merge-csv", {{ method: "POST", body: JSON.stringify({{ texte_a: csvContentA, texte_b: csvContentB, colonne_cle: document.getElementById("csv-key-col").value }}) }});
       const data = await res.json();
       if (!data.ok) {{ box.innerHTML = `<div class="err">❌ ${{data.error}}</div>`; return; }}
-      const ths = data.headers.map(h => `<th>${{h}}</th>`).join('');
-      const trs = data.rows.map(r => `<tr>${{data.headers.map(h => `<td>${{r[h] || ''}}</td>`).join('')}}</tr>`).join('');
-      const dlUrl = URL.createObjectURL(new Blob([data.csv_text], {{ type: 'text/csv;charset=utf-8;' }}));
+      const ths = data.headers.map(h => `<th>${{h}}</th>`).join("");
+      const trs = data.rows.map(r => `<tr>${{data.headers.map(h => `<td>${{r[h] || ""}}</td>`).join("")}}</tr>`).join("");
+      const dlUrl = URL.createObjectURL(new Blob([data.csv_text], {{ type: "text/csv;charset=utf-8;" }}));
       box.innerHTML = `<div class="ok">✅ ${{data.lignes_unifiees}} ligne(s) unifiées ! <a class="btn-green" href="${{dlUrl}}" download="fichier_unifie.csv">Télécharger (.csv)</a></div><table><thead><tr>${{ths}}</tr></thead><tbody>${{trs}}</tbody></table>`;
     }}
 
     function addContratRow() {{
-      const n = document.querySelectorAll('#tbl-contrats tbody tr').length + 1;
-      const tr = document.createElement('tr');
+      const n = document.querySelectorAll("#tbl-contrats tbody tr").length + 1;
+      const tr = document.createElement("tr");
       tr.innerHTML = `<td><input type="text" value="c${{n}}"></td><td><input type="text" value="CTR-0${{n}}"></td><td><input type="text" value="Client ${{n}}"></td><td><select><option value="EUR">EUR</option><option value="USD">USD</option></select></td><td><button class="btn-sec" onclick="this.closest('tr').remove()">X</button></td>`;
-      document.querySelector('#tbl-contrats tbody').appendChild(tr);
+      document.querySelector("#tbl-contrats tbody").appendChild(tr);
     }}
 
     function addFactureRow() {{
-      const n = document.querySelectorAll('#tbl-factures tbody tr').length + 1;
-      const tr = document.createElement('tr');
+      const n = document.querySelectorAll("#tbl-factures tbody tr").length + 1;
+      const tr = document.createElement("tr");
       tr.innerHTML = `<td><input type="text" value="f${{n}}"></td><td><input type="text" value="FAC-8${{n}}"></td><td><input type="text" value="c1"></td><td><input type="text" value="Dupont SA"></td><td><select><option value="EUR">EUR</option><option value="USD">USD</option></select></td><td><button class="btn-sec" onclick="this.closest('tr').remove()">X</button></td>`;
-      document.querySelector('#tbl-factures tbody').appendChild(tr);
+      document.querySelector("#tbl-factures tbody").appendChild(tr);
     }}
 
     function addPlanRow() {{
-      const n = document.querySelectorAll('#tbl-plan tbody tr').length + 1;
-      const tr = document.createElement('tr');
+      const n = document.querySelectorAll("#tbl-plan tbody tr").length + 1;
+      const tr = document.createElement("tr");
       tr.innerHTML = `<td><input type="text" value="${{n}}. Étape"></td><td><input type="text" value=""></td><td><button class="btn-sec" onclick="this.closest('tr').remove()">X</button></td>`;
-      document.querySelector('#tbl-plan tbody').appendChild(tr);
+      document.querySelector("#tbl-plan tbody").appendChild(tr);
     }}
 
     async function runAuditForm() {{
-      const contrats = Array.from(document.querySelectorAll('#tbl-contrats tbody tr')).map(tr => {{ const i = tr.querySelectorAll('input, select'); return {{ id: i[0].value, num: i[1].value, client: i[2].value, devise: i[3].value }}; }});
-      const factures = Array.from(document.querySelectorAll('#tbl-factures tbody tr')).map(tr => {{ const i = tr.querySelectorAll('input, select'); return {{ id: i[0].value, num: i[1].value, contrat_id: i[2].value, client: i[3].value, devise: i[4].value }}; }});
-      const res = await fetch('/api/audit', {{ method: 'POST', body: JSON.stringify({{ contrats, factures }}) }});
+      const contrats = Array.from(document.querySelectorAll("#tbl-contrats tbody tr")).map(tr => {{ const i = tr.querySelectorAll("input, select"); return {{ id: i[0].value, num: i[1].value, client: i[2].value, devise: i[3].value }}; }});
+      const factures = Array.from(document.querySelectorAll("#tbl-factures tbody tr")).map(tr => {{ const i = tr.querySelectorAll("input, select"); return {{ id: i[0].value, num: i[1].value, contrat_id: i[2].value, client: i[3].value, devise: i[4].value }}; }});
+      const res = await fetch("/api/audit", {{ method: "POST", body: JSON.stringify({{ contrats, factures }}) }});
       const data = await res.json();
-      const box = document.getElementById('audit-out'); box.className = data.ok ? 'ok' : 'err';
-      box.innerText = data.ok ? '✅ ' + data.resume : '❌ ' + data.erreurs.join(' | ');
+      const box = document.getElementById("audit-out"); box.className = data.ok ? "ok" : "err";
+      box.innerText = data.ok ? "✅ " + data.resume : "❌ " + data.erreurs.join(" | ");
     }}
 
     async function runPlanForm() {{
-      const taches = Array.from(document.querySelectorAll('#tbl-plan tbody tr')).map(tr => {{ const i = tr.querySelectorAll('input'); return {{ id: i[0].value, apres: i[1].value }}; }});
-      const res = await fetch('/api/plan', {{ method: 'POST', body: JSON.stringify(taches) }});
+      const taches = Array.from(document.querySelectorAll("#tbl-plan tbody tr")).map(tr => {{ const i = tr.querySelectorAll("input"); return {{ id: i[0].value, apres: i[1].value }}; }});
+      const res = await fetch("/api/plan", {{ method: "POST", body: JSON.stringify(taches) }});
       const data = await res.json();
-      const box = document.getElementById('plan-out'); box.className = data.ok ? 'ok' : 'err';
-      box.innerText = data.ok ? '✅ ' + data.resume : '❌ ' + data.erreurs.join(' | ');
+      const box = document.getElementById("plan-out"); box.className = data.ok ? "ok" : "err";
+      box.innerText = data.ok ? "✅ " + data.resume : "❌ " + data.erreurs.join(" | ");
     }}
+
   </script>
 </body>
 </html>"""
