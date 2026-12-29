@@ -382,8 +382,12 @@ def build_patch_repair_prompt(
     ]
     for viol in report.layer_violations:
         lines.append(f"  - {viol}")
-    for cyc in report.cycles:
+    # Garder les cycles uniques les plus courts (max 4) pour un prompt LLM ultra-clair
+    unique_cycles = sorted({tuple(c) for c in report.cycles}, key=len)
+    for cyc in unique_cycles[:4]:
         lines.append(f"  - Cycle d'imports créé : {' -> '.join(cyc)}")
+    if len(unique_cycles) > 4:
+        lines.append(f"  - ... et {len(unique_cycles) - 4} autre(s) cycle(s) induit(s) par le même import.")
 
     lines.append("\nSolutions recommandées (choisis l'une des deux approches) :")
     # Identifier les modules cibles fautifs

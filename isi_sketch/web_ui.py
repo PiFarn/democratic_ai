@@ -121,10 +121,18 @@ HTML_ARCHITECT = r"""<!DOCTYPE html>
   <div class="card">
     <h3 style="margin-top:0; font-size:16px;">Tester un code proposé par un LLM externe (avant de modifier vos fichiers)</h3>
     <div class="grid2" style="margin-bottom:8px;">
-      <input type="text" id="sim-file" value="core.py" placeholder="Nom du fichier cible (ex: core.py)">
-      <button class="btn" onclick="runSimulatePatch()">Vérifier si ce code respecte l'architecture</button>
+      <div>
+        <label style="font-size:12px; font-weight:600;">1. Parcourir un fichier (.py) ou choisir un module cible :</label>
+        <div style="display:flex; gap:8px; margin-top:4px;">
+          <input type="file" id="sim-file-picker" accept=".py" onchange="pickSimFile(this)">
+          <select id="sim-file" style="max-width:190px;"><option value="core.py">core.py</option></select>
+        </div>
+      </div>
+      <div style="display:flex; align-items:flex-end;">
+        <button class="btn" style="width:100%;" onclick="runSimulatePatch()">2. Vérifier si ce code respecte l'architecture</button>
+      </div>
     </div>
-    <textarea id="sim-code" style="height:85px; font-size:12px;" placeholder="Collez ici le code Python généré par ChatGPT / Claude / Qwen..."></textarea>
+    <textarea id="sim-code" style="height:95px; font-size:12px;" placeholder="Le contenu du fichier parcouru apparaît ici — ou collez directement le code proposé par ChatGPT / Claude / Qwen..."></textarea>
     <div id="sim-out"></div>
     <div id="sim-repair-box" style="display:none; margin-top:12px; background:#fef2f2; border:1px solid #fca5a5; padding:12px; border-radius:10px;">
       <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
@@ -182,6 +190,12 @@ HTML_ARCHITECT = r"""<!DOCTYPE html>
         : `❌ Rupture architecturale dans <strong>${archData.package_name}</strong> : ${[...archData.layer_violations, ...archData.cycles.map(c => "Cycle: " + c.join(" -> "))].join(" | ")}`;
 
       document.getElementById("llm-contract").value = archData.llm_prompt || "";
+      if (archData.modules && archData.modules.length) {
+        const simSel = document.getElementById("sim-file");
+        const cur = simSel.value;
+        simSel.innerHTML = archData.modules.map(m => `<option value="${m}.py">${m}.py</option>`).join("");
+        if (Array.from(simSel.options).some(o => o.value === cur)) simSel.value = cur;
+      }
       document.getElementById("test-scaffold").value = archData.test_scaffold || "";
 
       if (window.Viz && archData.dot) {
@@ -239,6 +253,20 @@ HTML_ARCHITECT = r"""<!DOCTYPE html>
       }
       const res = await fetch("/api/code-audit-upload", { method: "POST", body: JSON.stringify({ pkg_name: pkgName, files: filesMap }) });
       renderAll(await res.json(), null);
+    }
+
+    async function pickSimFile(input) {
+      const f = input.files && input.files[0];
+      if (!f) return;
+      const sel = document.getElementById("sim-file");
+      if (!Array.from(sel.options).some(o => o.value === f.name)) {
+        const opt = document.createElement("option");
+        opt.value = f.name;
+        opt.textContent = f.name;
+        sel.appendChild(opt);
+      }
+      sel.value = f.name;
+      document.getElementById("sim-code").value = await f.text();
     }
 
     async function runSimulatePatch() {
