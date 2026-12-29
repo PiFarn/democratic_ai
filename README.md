@@ -1,5 +1,7 @@
 # `isi_sketch` (`lair_sketch`) — Architecte Code IA, Garde-fou Git & Théorie des Esquisses
 
+![Interface Architecte Code & Garde-fou Git](docs/screenshot.png)
+
 `isi_sketch` est une bibliothèque Python **100 % autonome (zéro dépendance externe)** conçue pour permettre aux développeurs de coder avec des **LLM légers en local (CPU / GPU intégré sans VRAM dédiée)** ou des **LLM en ligne** (Claude, ChatGPT, Gemini) **sans jamais casser l'architecture de leur projet**, fondée sur la **théorie des esquisses, trames et patchworks** (C. Ehresmann, C. Lair, A. Molinier).
 
 ---
@@ -8,7 +10,8 @@
 
 ### 1. Installation en 1 ligne (zéro dépendance externe)
 ```bash
-pip install --no-build-isolation git+https://github.com
+pip install --no-build-isolation git+https://github.com/PiFarn/lair_sketch.git
+
 ```
 
 ### 2. Lancer l'Architecte Code & Garde-fou Git (`python -m isi_sketch ui`)
