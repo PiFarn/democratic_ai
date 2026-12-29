@@ -7,7 +7,22 @@ from pathlib import Path
 import tempfile
 
 from isi_sketch import (
+    And,
     CategoricalGuardrail,
+    EqPath,
+    ExponentialSpec,
+    ForAll,
+    Patchwork,
+    StandardTransformation,
+    SurjectiveCover,
+    Trame,
+    UniqueKey,
+    functor_graph,
+    semantize_sketch,
+    syntaxize_theory,
+    tensor_cartesian,
+    tensor_full,
+    tensor_square,
     Arrow,
     Cocone,
     CompositiveGraph,
@@ -399,6 +414,69 @@ def run_demo() -> None:
     consolidated_kg = migrate_sigma(F_rag, extracted_subgraphs)
     print("Graphe de connaissances unifié (GraphRAG Sigma_F) :", consolidated_kg.sets[global_kg_schema.entities["KnowledgeNode"]])
     export_migration_report(F_rag, extracted_subgraphs, consolidated_kg, "Sigma_F (GraphRAG)", output_path=str(out_dir / "graphrag_fusion.html"))
+
+    # =========================================================================
+    section("CHAPITRE 9 : THÉORIE AVANCÉE (LAIR & MOLINIER) : LOGIQUE 1ER ORDRE, TENSEURS & TRAMES")
+    # =========================================================================
+    # 9A. Compilateur Logique du 1er Ordre <-> Esquisse & Purification (Molinier, Chap. 3, 5, 6)
+    axioms = [
+        ForAll(
+            "e", "Emp",
+            And((
+                EqPath(("manager", "dept"), ("dept",)),
+                UniqueKey("Emp", ("email",)),
+                SurjectiveCover("Dept", ("dept",)),
+            )),
+        )
+    ]
+    logic_schema, ext_sketch = syntaxize_theory(
+        entities=["Emp", "Dept"],
+        types={"Str": ("alice@co.fr", "bob@co.fr")},
+        arrows=[("email", "Emp", "Str"), ("dept", "Emp", "Dept"), ("manager", "Emp", "Emp")],
+        axioms=axioms,
+        max_depth=2,
+    )
+    th_formulas = semantize_sketch(ext_sketch)
+    pure_sketch = ext_sketch.purify()
+    print(f"Syntaxisation logique réussie : {len(th_formulas)} axiomes générés, purification -> {len(pure_sketch.cones)} cône(s) produit fibré.")
+
+    # 9B. Produits tensoriels creux, plein, cartésien & Graphe de foncteurs (C. Lair, Diagrammes 47-48)
+    U, V = Object("U"), Object("V")
+    arr_uv = Arrow(U, "u", V)
+    g_edge = CompositiveGraph({U, V}, {identity(U), identity(V), arr_uv})
+    t_sq = tensor_square(g_edge, g_edge)
+    t_full = tensor_full(g_edge, g_edge)
+    t_cart = tensor_cartesian(g_edge, g_edge)
+    F_id = Functor(g_edge, g_edge, {U: U, V: V}, {a: a for a in g_edge.arrows})
+    f_graph = functor_graph([F_id], [(F_id, F_id, "id_F", {U: identity(U), V: identity(V)})], g_edge)
+    print(f"Produits tensoriels de Lair : creux={len(t_sq.arrows)}, plein={len(t_full.arrows)}, cartésien={len(t_cart.arrows)} flèches | Fonc(G,G)={len(f_graph.objects)} objet.")
+
+    # 9C. Trames d'ordre supérieur (objet exponentiel Y^X) & Patchworks (C. Lair, Diagrammes 18 & 29)
+    X_o, Y_o, Z_o, ZX_o = Object("X"), Object("Y"), Object("Z"), Object("ZxX")
+    p1_e, p2_e, app_e = Arrow(ZX_o, "p1", Z_o), Arrow(ZX_o, "p2", X_o), Arrow(ZX_o, "app", Y_o)
+    e_objs, e_arrs, e_pairs, e_comp = GraphBuilder({X_o, Y_o, Z_o, ZX_o}, {p1_e, p2_e, app_e}, max_depth=1).build()
+    exp_sk = Sketch(e_objs, e_arrs, e_pairs, composition=e_comp)
+    I1_e, I2_e = Object("i1"), Object("i2")
+    disc_e = CompositiveGraph({I1_e, I2_e}, {identity(I1_e), identity(I2_e)})
+    exp_sk.cones = (Cone(ZX_o, Functor(disc_e, exp_sk, {I1_e: Z_o, I2_e: X_o}, {identity(I1_e): identity(Z_o), identity(I2_e): identity(X_o)}), {I1_e: p1_e, I2_e: p2_e}),)
+    trame = Trame(exp_sk, exponentials=(ExponentialSpec(Z_o, Y_o, X_o, ZX_o, app_e),))
+    el_X, el_Y = (0, 1), ("a", "b")
+    el_Z = (("a", "a"), ("a", "b"), ("b", "a"), ("b", "b"))
+    el_ZX = tuple((z, x) for z in el_Z for x in el_X)
+    m_exp = SetModel(
+        exp_sk,
+        {X_o: el_X, Y_o: el_Y, Z_o: el_Z, ZX_o: el_ZX},
+        {
+            identity(X_o): {x: x for x in el_X}, identity(Y_o): {y: y for y in el_Y},
+            identity(Z_o): {z: z for z in el_Z}, identity(ZX_o): {zx: zx for zx in el_ZX},
+            p1_e: {zx: zx[0] for zx in el_ZX}, p2_e: {zx: zx[1] for zx in el_ZX},
+            app_e: {zx: zx[0][zx[1]] for zx in el_ZX},
+        },
+    )
+    assert trame.validate_model(m_exp) is True
+    pw = Patchwork(support=exp_sk)
+    st = StandardTransformation(m_exp, m_exp, {o: (lambda v: v) for o in exp_sk.objects}, lambda _o, a, b: a <= b)
+    print(f"Trame exponentielle |Y^X|={len(m_exp.sets[Z_o])} et Patchwork/StandardTransformation validés !")
 
     print("\nTous les chapitres ont réussi ! Rapports HTML générés dans ./demo_outputs/")
 
