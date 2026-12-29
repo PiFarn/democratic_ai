@@ -107,3 +107,10 @@ from .patchworks import TransformationStandard, ComparisonProtocol
 from .logic import classify_theory, semantize_cocones
 
 from .apps import AuditResult, auditer_factures, fusionner_listes_csv, verifier_planning
+
+from .ai_discovery import (
+    DiscoveredPatternReport,
+    TrameOpenWorldReasoner,
+    align_agents_via_patchwork,
+    discover_sketch_from_data,
+)

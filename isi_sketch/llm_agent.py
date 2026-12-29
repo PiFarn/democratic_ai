@@ -55,7 +55,13 @@ def make_openai_compat_backend(
     api_key: str = "not-needed",
 ) -> Callable[[str], str]:
     """Adaptateur universel pour Ollama, llama-server, LM Studio, vLLM ou API Cloud."""
-    endpoint = base_url.rstrip("/") + "/chat/completions"
+    clean_base = base_url.rstrip("/")
+    if clean_base.endswith("/chat/completions"):
+        endpoint = clean_base
+    elif clean_base.endswith("/v1"):
+        endpoint = clean_base + "/chat/completions"
+    else:
+        endpoint = clean_base + "/v1/chat/completions"
 
     def generate(prompt: str) -> str:
         payload = json.dumps({

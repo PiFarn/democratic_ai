@@ -47,6 +47,7 @@ def main(argv: list[str] | None = None) -> int:
     # 0. ui
     p_ui = sub.add_parser("ui", help="Lance l'interface web locale des assistants pratiques.")
     p_ui.add_argument("--port", type=int, default=8500)
+    p_ui.add_argument("--mode", choices=["ai", "math", "apps"], default="ai")
 
     # 6. migrate
     p_mig = sub.add_parser("migrate", help="Exécute une migration de données fonctorielle (delta, sigma, pi).")
@@ -68,7 +69,7 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         if args.command == "ui":
-            launch_web_ui(port=args.port)
+            launch_web_ui(port=args.port, mode=args.mode)
         elif args.command == "info":
             sk = get_sketch(args.preset, args.file)
             print(f"Objets ({len(sk.objects)}) : {sorted(o.value for o in sk.objects)}")

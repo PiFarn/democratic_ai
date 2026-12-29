@@ -19,7 +19,13 @@ from isi_sketch import (
     PatchworkTriangle,
     SurjectiveCover,
     Trame,
+    TrameOpenWorldReasoner,
+    TrameOpenWorldReasoner,
     TrameSystem,
+    align_agents_via_patchwork,
+    discover_sketch_from_data,
+    align_agents_via_patchwork,
+    discover_sketch_from_data,
     UniqueKey,
     functor_graph,
     semantize_sketch,
@@ -507,6 +513,54 @@ def run_demo() -> None:
     assert h_pw.compose(h_pw).dom is pw_1
     assert pw_1.validate_model(m_S, opponent_models={I1_p: [m_opp1], I2_p: [m_opp2]}) is True
     print(f"Patchwork de degré {pw_1.degree}, homomorphisme PatchworkMorphism et C-connexion en zigzag validés !")
+
+    # =========================================================================
+    section("CHAPITRE 10 : DÉCOUVERTE DE PATTERNS, ALIGNEMENT PATCHWORK & TRAMES IA")
+    # =========================================================================
+    raw_orders = [
+        {"id": "c1", "ref": "R-01", "ville": "Paris", "pays": "France"},
+        {"id": "c2", "ref": "R-02", "ville": "Lyon", "pays": "France"},
+        {"id": "c3", "ref": "R-03", "ville": "Munich", "pays": "Allemagne"},
+    ]
+    disc_rep = discover_sketch_from_data("Commande", raw_orders)
+    print(f"Induction d'esquisse ({disc_rep.theory_class}) : clés={disc_rep.discovered_keys}, équations={disc_rep.discovered_equations}")
+
+    aligned = align_agents_via_patchwork(
+        shared_entities=("doc1", "doc2"),
+        agent1_mapping={"doc1": "Facture", "doc2": "Devis"},
+        agent2_mapping={"doc1": "Invoice", "doc2": "Quote"},
+        bridge_synonym_map={"Facture": "Invoice", "Devis": "Quote"},
+    )
+    assert aligned is True
+
+    ow_reasoner = TrameOpenWorldReasoner(universe=("e1", "e2", "e3"), proven_true=("e1",), proven_false=("e2",))
+    print(f"Alignement Patchwork validé | Trame Monde Ouvert -> inconnu sans tiers exclu : {ow_reasoner.unknown_elements()}")
+
+    # =========================================================================
+    section("CHAPITRE 10 : DÉCOUVERTE DE PATTERNS, ALIGNEMENT PATCHWORK & TRAMES MONDE OUVERT")
+    # =========================================================================
+    raw_records = [
+        {"id": "cmd1", "ref": "R-01", "ville": "Paris", "pays": "France"},
+        {"id": "cmd2", "ref": "R-02", "ville": "Lyon", "pays": "France"},
+        {"id": "cmd3", "ref": "R-03", "ville": "Munich", "pays": "Allemagne"},
+    ]
+    disc_rep = discover_sketch_from_data("Commande", raw_records)
+    print(f"Induction d'esquisse ({disc_rep.theory_class}) : clés={disc_rep.discovered_keys}, patterns={disc_rep.discovered_equations}")
+
+    aligned = align_agents_via_patchwork(
+        shared_entities=("doc1", "doc2"),
+        agent1_mapping={"doc1": "Facture", "doc2": "Devis"},
+        agent2_mapping={"doc1": "Invoice", "doc2": "Quote"},
+        bridge_synonym_map={"Facture": "Invoice", "Devis": "Quote"},
+    )
+    assert aligned is True
+
+    reasoner = TrameOpenWorldReasoner(
+        universe=("doc1", "doc2", "doc3_en_attente"),
+        proven_true=("doc1",),
+        proven_false=("doc2",),
+    )
+    print(f"Alignement Patchwork validé | Trame Monde Ouvert -> éléments inconnus : {reasoner.unknown_elements()}")
 
     print("\nTous les chapitres ont réussi ! Rapports HTML générés dans ./demo_outputs/")
 
