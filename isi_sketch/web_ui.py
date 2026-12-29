@@ -139,6 +139,13 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
         </div>
         <textarea id="arch-llm-prompt" style="height:125px; font-size:12px;"></textarea>
       </div>
+      <div id="arch-tests-box" style="display:none; margin-top:14px;" class="step">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+          <span class="step-title" style="margin:0;">Squelette de tests unitaires (pytest) généré automatiquement :</span>
+          <button class="btn-sec" style="padding:6px 12px; font-size:12px;" onclick="navigator.clipboard.writeText(document.getElementById('arch-test-code').value)">Copier les tests</button>
+        </div>
+        <textarea id="arch-test-code" style="height:110px; font-size:12px;"></textarea>
+      </div>
       <div id="arch-svg-box" style="display:none; background:#f8fafc; border:1px solid #cbd5e1; border-radius:10px; padding:14px; margin-top:14px; overflow:auto; text-align:center;"></div>
     </div>
   </div>
@@ -277,6 +284,8 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
 
       promptBox.style.display = "block";
       document.getElementById("arch-llm-prompt").value = data.llm_prompt;
+      document.getElementById("arch-tests-box").style.display = "block";
+      document.getElementById("arch-test-code").value = data.test_scaffold || "";
 
       if (window.Viz && data.dot) {
         const viz = await Viz.instance();
@@ -298,8 +307,9 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       const pkgName = files[0].webkitRelativePath.split("/")[0] || "projet";
       const filesMap = {};
       for (const f of files) {
-        if (f.webkitRelativePath.split("/").length === 2) {
-          filesMap[f.name] = await f.text();
+        const rel = f.webkitRelativePath;
+        if (!rel.includes("/tests/") && !rel.includes("/build/") && !rel.includes("/__pycache__/")) {
+          filesMap[rel] = await f.text();
         }
       }
       const res = await fetch("/api/code-audit-upload", { method: "POST", body: JSON.stringify({ pkg_name: pkgName, files: filesMap }) });
@@ -510,10 +520,10 @@ class _AppHandler(BaseHTTPRequestHandler):
                 out = json.dumps({"ok": True, "dirs": candidates or ["isi_sketch"]}, ensure_ascii=False).encode("utf-8")
             elif self.path == "/api/code-audit":
                 rep = audit_python_package(body.get("pkg", "isi_sketch"), forbidden_deps=[("core", "web_ui"), ("core", "llm_agent"), ("logic", "web_ui")])
-                out = json.dumps({"ok": True, "package_name": rep.package_name, "is_valid": rep.is_valid, "modules": rep.modules, "imports": rep.imports, "cycles": rep.cycles, "layer_violations": rep.layer_violations, "dot": rep.to_dot(), "llm_prompt": rep.to_llm_context_prompt()}, ensure_ascii=False).encode("utf-8")
+                out = json.dumps({"ok": True, "package_name": rep.package_name, "is_valid": rep.is_valid, "modules": rep.modules, "imports": rep.imports, "cycles": rep.cycles, "layer_violations": rep.layer_violations, "dot": rep.to_dot(), "llm_prompt": rep.to_llm_context_prompt(), "test_scaffold": rep.generate_test_scaffold()}, ensure_ascii=False).encode("utf-8")
             elif self.path == "/api/code-audit-upload":
                 rep = audit_uploaded_sources(body.get("pkg_name", "projet"), body.get("files", {}))
-                out = json.dumps({"ok": True, "package_name": rep.package_name, "is_valid": rep.is_valid, "modules": rep.modules, "imports": rep.imports, "cycles": rep.cycles, "layer_violations": rep.layer_violations, "dot": rep.to_dot(), "llm_prompt": rep.to_llm_context_prompt()}, ensure_ascii=False).encode("utf-8")
+                out = json.dumps({"ok": True, "package_name": rep.package_name, "is_valid": rep.is_valid, "modules": rep.modules, "imports": rep.imports, "cycles": rep.cycles, "layer_violations": rep.layer_violations, "dot": rep.to_dot(), "llm_prompt": rep.to_llm_context_prompt(), "test_scaffold": rep.generate_test_scaffold()}, ensure_ascii=False).encode("utf-8")
             elif self.path == "/api/discover":
                 rep = discover_sketch_from_data("Record", body if isinstance(body, list) else [])
                 out = json.dumps({"ok": True, "theory_class": rep.theory_class, "discovered_keys": rep.discovered_keys, "discovered_equations": rep.discovered_equations, "logical_axioms": rep.logical_axioms}, ensure_ascii=False).encode("utf-8")

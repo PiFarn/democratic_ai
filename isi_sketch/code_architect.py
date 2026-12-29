@@ -1,7 +1,8 @@
 from __future__ import annotations
 import ast
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
+import warnings
 
 from .cql import RelationalSchema
 
@@ -13,9 +14,9 @@ class ArchitectureReport:
     imports: list[tuple[str, str]]
     cycles: list[list[str]]
     layer_violations: list[str]
+    public_api: dict[str, list[str]] = field(default_factory=dict)
 
     def to_dot(self) -> str:
-        """Génère le graphe Graphviz DOT des dépendances (rouge = cycle/violation)."""
         bad_edges: set[tuple[str, str]] = set()
         for cyc in self.cycles:
             for i in range(len(cyc) - 1):
@@ -24,8 +25,8 @@ class ArchitectureReport:
         lines = [
             "digraph Architecture {",
             "  rankdir=LR;",
-            "  node [shape=box, style=\"rounded,filled\", fillcolor=\"#eff6ff\", color=\"#2563eb\", fontname=\"sans-serif\"];",
-            "  edge [fontname=\"sans-serif\", fontsize=10];",
+            '  node [shape=box, style="rounded,filled", fillcolor="#eff6ff", color="#2563eb", fontname="sans-serif"];',
+            '  edge [fontname="sans-serif", fontsize=10];',
         ]
         for mod in sorted(self.modules):
             lines.append(f'  "{mod}";')
@@ -38,29 +39,40 @@ class ArchitectureReport:
         return "\n".join(lines)
 
     def to_llm_context_prompt(self) -> str:
-        """
-        Génère un contexte architectural ultra-compact et exact à coller dans un LLM
-        (Qwen, Claude, ChatGPT) pour lui imposer les invariants du projet.
-        """
+        """Génère un contrat architectural complet (modules, dépendances et signatures publiques) pour un LLM."""
         deps_by_mod: dict[str, list[str]] = {m: [] for m in self.modules}
         for u, v in self.imports:
             if u in deps_by_mod:
                 deps_by_mod[u].append(v)
 
         lines = [
-            f"Tu travailles sur le package Python `{self.package_name}` ({len(self.modules)} modules).",
-            "Respecte impérativement son architecture catégorique (esquisse des dépendances) :",
-            "1. Modules existants et dépendances autorisées :",
+            f"Tu es l'architecte du projet Python `{self.package_name}` ({len(self.modules)} modules).",
+            "Voici la carte exacte (esquisse) des modules, leurs imports autorisés et leurs API publiques :",
         ]
         for m in sorted(self.modules):
-            targets = ", ".join(deps_by_mod[m]) if deps_by_mod[m] else "aucun import interne (noyau autonome)"
-            lines.append(f"   - `{m}.py` -> [{targets}]")
+            targets = ", ".join(deps_by_mod[m]) if deps_by_mod[m] else "aucun import interne"
+            apis = ", ".join(self.public_api.get(m, [])[:8]) or "aucun symbole public"
+            lines.append(f"- `{m}.py` (imports: [{targets}]) -> API: {apis}")
         lines.extend([
-            "2. Règles d'intégrité strictes :",
-            "   - ZÉRO cycle d'imports autorisé (le graphe des dépendances doit rester un DAG).",
-            "   - Ne jamais importer d'interface (`web_ui`, `__main__`) depuis les modules métier/noyau.",
-            "   - Toute nouvelle fonction publique doit être accompagnée d'un test unitaire dans `tests/`.",
+            "\nContraintes catégoriques obligatoires pour toute modification :",
+            "1. ZÉRO cycle d'imports (le graphe doit rester un DAG).",
+            "2. Ne jamais importer d'UI/CLI (`web_ui`, `__main__`) depuis le noyau métier.",
+            "3. Conserve la compatibilité des signatures existantes et fournis les tests unitaires associés.",
         ])
+        return "\n".join(lines)
+
+    def generate_test_scaffold(self) -> str:
+        """Génère automatiquement un squelette pytest prêt à coller pour toutes les fonctions/classes publiques."""
+        lines = ["import pytest", f"import {self.package_name}", ""]
+        for m in sorted(self.modules):
+            symbols = [s.split("(")[0].replace("class ", "") for s in self.public_api.get(m, [])]
+            if not symbols:
+                continue
+            lines.append(f"def test_{m}_public_api():")
+            lines.append(f"    from {self.package_name} import {m}")
+            for sym in symbols[:5]:
+                lines.append(f"    assert hasattr({m}, '{sym}')")
+            lines.append("")
         return "\n".join(lines)
 
 def _analyze_ast_sources(
@@ -70,20 +82,33 @@ def _analyze_ast_sources(
 ) -> ArchitectureReport:
     modules: list[str] = []
     edges: list[tuple[str, str]] = []
+    public_api: dict[str, list[str]] = {}
 
-    for filename, content in sorted(sources.items()):
-        p = Path(filename)
-        if p.suffix != ".py" or p.name == "__init__.py":
+    for rel_path, content in sorted(sources.items()):
+        p = Path(rel_path)
+        if p.suffix != ".py" or p.name in ("__init__.py", "setup.py") or p.name.startswith("test_"):
             continue
         mod_name = p.stem
         if mod_name not in modules:
             modules.append(mod_name)
-        try:
-            tree = ast.parse(content, filename=filename)
-        except SyntaxError:
-            continue
+        public_api.setdefault(mod_name, [])
+
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", SyntaxWarning)
+            try:
+                tree = ast.parse(content, filename=rel_path)
+            except SyntaxError:
+                continue
+
+        for node in tree.body:
+            if isinstance(node, ast.ClassDef) and not node.name.startswith("_"):
+                public_api[mod_name].append(f"class {node.name}")
+            elif isinstance(node, ast.FunctionDef) and not node.name.startswith("_"):
+                args = [a.arg for a in node.args.args if a.arg != "self"]
+                public_api[mod_name].append(f"{node.name}({', '.join(args)})")
+
         for node in ast.walk(tree):
-            if isinstance(node, ast.ImportFrom) and node.level == 1 and node.module:
+            if isinstance(node, ast.ImportFrom) and node.level >= 1 and node.module:
                 target = node.module.split(".")[0]
                 if target != mod_name:
                     edges.append((mod_name, target))
@@ -131,32 +156,35 @@ def _analyze_ast_sources(
         imports=unique_edges,
         cycles=cycles,
         layer_violations=violations,
+        public_api=public_api,
     )
 
 def audit_python_package(
     package_dir: str,
     forbidden_deps: list[tuple[str, str]] | None = None,
 ) -> ArchitectureReport:
-    """Audite un dossier local sur disque."""
     pkg_path = Path(package_dir)
     if not pkg_path.exists() or not pkg_path.is_dir():
         raise FileNotFoundError(f"Dossier introuvable : {package_dir}")
+    # Si on pointe sur la racine d'un repo contenant un sous-dossier package du même nom, descendre dedans
+    sub_pkg = pkg_path / pkg_path.name
+    target_dir = sub_pkg if sub_pkg.is_dir() else pkg_path
+
     sources = {
-        py_file.name: py_file.read_text(encoding="utf-8")
-        for py_file in sorted(pkg_path.glob("*.py"))
+        str(py_file.relative_to(target_dir)): py_file.read_text(encoding="utf-8")
+        for py_file in sorted(target_dir.rglob("*.py"))
+        if ".venv" not in py_file.parts and "tests" not in py_file.parts
     }
-    return _analyze_ast_sources(pkg_path.name, sources, forbidden_deps=forbidden_deps)
+    return _analyze_ast_sources(target_dir.name, sources, forbidden_deps=forbidden_deps)
 
 def audit_uploaded_sources(
     pkg_name: str,
     files_dict: dict[str, str],
     forbidden_deps: list[tuple[str, str]] | None = None,
 ) -> ArchitectureReport:
-    """Audite un dictionnaire {nom_fichier.py: contenu} issu du sélecteur de dossier navigateur."""
     return _analyze_ast_sources(pkg_name, files_dict, forbidden_deps=forbidden_deps)
 
 def build_code_architecture_schema() -> RelationalSchema:
-    """Esquisse de validation d'un plan de développement IA."""
     return RelationalSchema(
         entities=["Module", "Feature", "UnitTest"],
         types={},
@@ -165,8 +193,6 @@ def build_code_architecture_schema() -> RelationalSchema:
             ("test_feature", "UnitTest", "Feature"),
             ("test_module", "UnitTest", "Module"),
         ],
-        constraints=[
-            (("test_feature", "feature_module"), ("test_module",)),
-        ],
+        constraints=[(("test_feature", "feature_module"), ("test_module",))],
         max_depth=2,
     )
