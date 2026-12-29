@@ -5,7 +5,8 @@ import webbrowser
 
 from .ai_discovery import TrameOpenWorldReasoner, align_agents_via_patchwork, discover_sketch_from_data
 from .apps import auditer_factures, fusionner_textes_csv, verifier_planning
-from .code_architect import audit_python_package, build_code_architecture_schema
+from pathlib import Path
+from .code_architect import audit_python_package, audit_uploaded_sources, build_code_architecture_schema
 from .core import Arrow, CompositiveGraph, Object, identity
 from .library import StandardSketches, build_finite_group_model, find_isomorphism
 from .llm_agent import CertifiedKnowledgeExtractor, make_openai_compat_backend
@@ -110,19 +111,35 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     </div>
 
     <div id="ai-code" class="panel">
-      <h2 style="margin-top:0;">Architecte Logiciel & Garde-fou pour LLM Codeur</h2>
-      <div class="step"><span class="step-title">1. Audit architectural d'un package Python local</span>
+      <h2 style="margin-top:0;">Architecte Logiciel & Générateur de Contexte LLM</h2>
+      <p style="color:#475569; font-size:14px;">Sélectionnez un dossier de code Python : <code>isi_sketch</code> cartographie ses dépendances, détecte les cycles d'imports et génère un <strong>Prompt Architectural prêt à copier</strong> pour guider votre IA codeuse.</p>
+
+      <div class="step">
+        <span class="step-title">1. Sélectionnez un dossier de projet Python</span>
         <div class="grid2">
-          <input type="text" id="arch-pkg" value="isi_sketch">
-          <button class="btn" onclick="runCodeAudit()">Auditer les imports & couches</button>
+          <div>
+            <label><strong>Parcourir vos dossiers (explorateur système) :</strong></label>
+            <input type="file" id="dir-picker" webkitdirectory directory multiple onchange="handleFolderSelect(this)">
+          </div>
+          <div>
+            <label><strong>Ou choisir un dossier local détecté :</strong></label>
+            <div style="display:flex; gap:8px;">
+              <select id="local-pkg-select"><option value="isi_sketch">isi_sketch (projet courant)</option></select>
+              <button class="btn" style="padding:8px 14px;" onclick="runLocalDirAudit()">Analyser</button>
+            </div>
+          </div>
         </div>
-        <div id="arch-out"></div>
       </div>
-      <div class="step"><span class="step-title">2. Validation d'un plan de développement IA (Feature -> Module == Test -> Module)</span>
-        <textarea id="code-spec" style="font-family:inherit; height:70px;">On veut ajouter la fonctionnalité export_svg dans le module library et créer le test test_export_svg pour export_svg.</textarea>
-        <button class="btn" style="margin-top:10px;" onclick="runCodePlan()">Vérifier le plan avec le LLM local</button>
-        <div id="code-plan-out"></div>
+
+      <div id="arch-out"></div>
+      <div id="arch-prompt-box" style="display:none; margin-top:14px;" class="step">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+          <span class="step-title" style="margin:0;">Prompt Architectural prêt à coller dans Qwen / Claude / ChatGPT :</span>
+          <button class="btn-green" style="padding:6px 12px; font-size:12px;" onclick="copyArchPrompt()">Copier le prompt</button>
+        </div>
+        <textarea id="arch-llm-prompt" style="height:125px; font-size:12px;"></textarea>
       </div>
+      <div id="arch-svg-box" style="display:none; background:#f8fafc; border:1px solid #cbd5e1; border-radius:10px; padding:14px; margin-top:14px; overflow:auto; text-align:center;"></div>
     </div>
   </div>
 
@@ -248,25 +265,62 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       btn.classList.add("active");
     }
 
-    async function runCodeAudit() {
+    async function renderArchReport(data) {
       const box = document.getElementById("arch-out");
-      const res = await fetch("/api/code-audit", { method: "POST", body: JSON.stringify({ pkg: document.getElementById("arch-pkg").value }) });
-      const data = await res.json();
+      const promptBox = document.getElementById("arch-prompt-box");
+      const svgBox = document.getElementById("arch-svg-box");
+      if (!data.ok) { box.className = "err"; box.innerText = "❌ " + data.error; return; }
       box.className = data.is_valid ? "ok" : "err";
       box.innerHTML = data.is_valid
-        ? `✅ Architecture saine : <strong>${data.modules.length} modules</strong>, <strong>${data.imports.length} imports internes</strong>, 0 cycle, 0 violation.`
-        : `❌ Anomalies : ${[...data.layer_violations, ...data.cycles.map(c => "Cycle: " + c.join(" -> "))].join(" | ")}`;
+        ? `✅ Architecture saine (<strong>${data.package_name}</strong>) : <strong>${data.modules.length} modules</strong>, <strong>${data.imports.length} dépendances</strong>, 0 cycle.`
+        : `❌ Anomalies dans <strong>${data.package_name}</strong> : ${[...data.layer_violations, ...data.cycles.map(c => "Cycle: " + c.join(" -> "))].join(" | ")}`;
+
+      promptBox.style.display = "block";
+      document.getElementById("arch-llm-prompt").value = data.llm_prompt;
+
+      if (window.Viz && data.dot) {
+        const viz = await Viz.instance();
+        svgBox.style.display = "block";
+        svgBox.innerHTML = "";
+        svgBox.appendChild(viz.renderSVGElement(data.dot));
+      }
     }
 
-    async function runCodePlan() {
-      const box = document.getElementById("code-plan-out");
-      box.className = "step"; box.innerText = "⏳ Validation catégorique du plan de code en cours...";
-      const res = await fetch("/api/code-plan", { method: "POST", body: JSON.stringify({ url: document.getElementById("ai-url").value, model: document.getElementById("ai-model").value, text: document.getElementById("code-spec").value }) });
-      const data = await res.json();
-      if (!data.ok) { box.className = "err"; box.innerText = "❌ " + (data.error || data.error_message); return; }
-      const rowsHtml = Object.entries(data.tables).map(([k, v]) => `<li><strong>${k}</strong> : ${v.join(", ")}</li>`).join("");
-      box.className = "ok"; box.innerHTML = `✅ Plan de développement certifié cohérent !<ul>${rowsHtml}</ul>`;
+    async function runLocalDirAudit() {
+      const pkg = document.getElementById("local-pkg-select").value;
+      const res = await fetch("/api/code-audit", { method: "POST", body: JSON.stringify({ pkg }) });
+      renderArchReport(await res.json());
     }
+
+    async function handleFolderSelect(input) {
+      const files = Array.from(input.files || []).filter(f => f.name.endsWith(".py") && !f.webkitRelativePath.includes(".venv"));
+      if (files.length === 0) return;
+      const pkgName = files[0].webkitRelativePath.split("/")[0] || "projet";
+      const filesMap = {};
+      for (const f of files) {
+        if (f.webkitRelativePath.split("/").length === 2) {
+          filesMap[f.name] = await f.text();
+        }
+      }
+      const res = await fetch("/api/code-audit-upload", { method: "POST", body: JSON.stringify({ pkg_name: pkgName, files: filesMap }) });
+      renderArchReport(await res.json());
+    }
+
+    function copyArchPrompt() {
+      const ta = document.getElementById("arch-llm-prompt");
+      ta.select();
+      navigator.clipboard.writeText(ta.value);
+    }
+
+    window.addEventListener("DOMContentLoaded", async () => {
+      try {
+        const res = await fetch("/api/list-dirs", { method: "POST", body: "{}" });
+        const data = await res.json();
+        if (data.dirs && data.dirs.length > 0) {
+          document.getElementById("local-pkg-select").innerHTML = data.dirs.map(d => `<option value="${d}">${d}</option>`).join("");
+        }
+      } catch (e) {}
+    });
 
     async function runDiscovery() {
       const box = document.getElementById("disc-out");
@@ -446,17 +500,20 @@ class _AppHandler(BaseHTTPRequestHandler):
         length = int(self.headers.get("Content-Length", "0"))
         body = json.loads(self.rfile.read(length).decode("utf-8"))
         try:
-            if self.path == "/api/code-audit":
+            if self.path == "/api/list-dirs":
+                cwd = Path.cwd()
+                candidates = [p.name for p in sorted(cwd.iterdir()) if p.is_dir() and not p.name.startswith(".") and list(p.glob("*.py"))]
+                if cwd.parent.exists():
+                    for sub in sorted(cwd.parent.iterdir()):
+                        if sub.is_dir() and not sub.name.startswith(".") and sub != cwd and list(sub.glob("*.py")):
+                            candidates.append(str(sub))
+                out = json.dumps({"ok": True, "dirs": candidates or ["isi_sketch"]}, ensure_ascii=False).encode("utf-8")
+            elif self.path == "/api/code-audit":
                 rep = audit_python_package(body.get("pkg", "isi_sketch"), forbidden_deps=[("core", "web_ui"), ("core", "llm_agent"), ("logic", "web_ui")])
-                out = json.dumps({"ok": True, "is_valid": rep.is_valid, "modules": rep.modules, "imports": rep.imports, "cycles": rep.cycles, "layer_violations": rep.layer_violations}, ensure_ascii=False).encode("utf-8")
-            elif self.path == "/api/code-plan":
-                schema = build_code_architecture_schema()
-                llm_fn = make_openai_compat_backend(base_url=body.get("url", "http://" + "127.0.0.1" + ":" + "8080" + "/v1"), model=body.get("model", "qwen2.5-coder-1.5b-instruct"))
-                rep = CertifiedKnowledgeExtractor(schema).extract_from_text(body.get("text", ""), llm_fn, max_retries=3)
-                if rep.is_valid and rep.model is not None:
-                    out = json.dumps({"ok": True, "tables": {str(o.value): list(e) for o, e in rep.model.sets.items()}}, ensure_ascii=False).encode("utf-8")
-                else:
-                    out = json.dumps({"ok": False, "error_message": rep.error_message}, ensure_ascii=False).encode("utf-8")
+                out = json.dumps({"ok": True, "package_name": rep.package_name, "is_valid": rep.is_valid, "modules": rep.modules, "imports": rep.imports, "cycles": rep.cycles, "layer_violations": rep.layer_violations, "dot": rep.to_dot(), "llm_prompt": rep.to_llm_context_prompt()}, ensure_ascii=False).encode("utf-8")
+            elif self.path == "/api/code-audit-upload":
+                rep = audit_uploaded_sources(body.get("pkg_name", "projet"), body.get("files", {}))
+                out = json.dumps({"ok": True, "package_name": rep.package_name, "is_valid": rep.is_valid, "modules": rep.modules, "imports": rep.imports, "cycles": rep.cycles, "layer_violations": rep.layer_violations, "dot": rep.to_dot(), "llm_prompt": rep.to_llm_context_prompt()}, ensure_ascii=False).encode("utf-8")
             elif self.path == "/api/discover":
                 rep = discover_sketch_from_data("Record", body if isinstance(body, list) else [])
                 out = json.dumps({"ok": True, "theory_class": rep.theory_class, "discovered_keys": rep.discovered_keys, "discovered_equations": rep.discovered_equations, "logical_axioms": rep.logical_axioms}, ensure_ascii=False).encode("utf-8")

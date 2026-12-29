@@ -2,40 +2,86 @@ from __future__ import annotations
 import ast
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
 
-from .core import Arrow, CompositiveGraph, Object, SetModel, Sketch, identity
 from .cql import RelationalSchema
 
 @dataclass(frozen=True, slots=True)
 class ArchitectureReport:
     is_valid: bool
+    package_name: str
     modules: list[str]
     imports: list[tuple[str, str]]
     cycles: list[list[str]]
     layer_violations: list[str]
 
-def audit_python_package(
-    package_dir: str,
+    def to_dot(self) -> str:
+        """Génère le graphe Graphviz DOT des dépendances (rouge = cycle/violation)."""
+        bad_edges: set[tuple[str, str]] = set()
+        for cyc in self.cycles:
+            for i in range(len(cyc) - 1):
+                bad_edges.add((cyc[i], cyc[i + 1]))
+
+        lines = [
+            "digraph Architecture {",
+            "  rankdir=LR;",
+            "  node [shape=box, style=\"rounded,filled\", fillcolor=\"#eff6ff\", color=\"#2563eb\", fontname=\"sans-serif\"];",
+            "  edge [fontname=\"sans-serif\", fontsize=10];",
+        ]
+        for mod in sorted(self.modules):
+            lines.append(f'  "{mod}";')
+        for u, v in self.imports:
+            if (u, v) in bad_edges:
+                lines.append(f'  "{u}" -> "{v}" [color="#dc2626", penwidth=2.5, label="CYCLE"];')
+            else:
+                lines.append(f'  "{u}" -> "{v}" [color="#64748b"];')
+        lines.append("}")
+        return "\n".join(lines)
+
+    def to_llm_context_prompt(self) -> str:
+        """
+        Génère un contexte architectural ultra-compact et exact à coller dans un LLM
+        (Qwen, Claude, ChatGPT) pour lui imposer les invariants du projet.
+        """
+        deps_by_mod: dict[str, list[str]] = {m: [] for m in self.modules}
+        for u, v in self.imports:
+            if u in deps_by_mod:
+                deps_by_mod[u].append(v)
+
+        lines = [
+            f"Tu travailles sur le package Python `{self.package_name}` ({len(self.modules)} modules).",
+            "Respecte impérativement son architecture catégorique (esquisse des dépendances) :",
+            "1. Modules existants et dépendances autorisées :",
+        ]
+        for m in sorted(self.modules):
+            targets = ", ".join(deps_by_mod[m]) if deps_by_mod[m] else "aucun import interne (noyau autonome)"
+            lines.append(f"   - `{m}.py` -> [{targets}]")
+        lines.extend([
+            "2. Règles d'intégrité strictes :",
+            "   - ZÉRO cycle d'imports autorisé (le graphe des dépendances doit rester un DAG).",
+            "   - Ne jamais importer d'interface (`web_ui`, `__main__`) depuis les modules métier/noyau.",
+            "   - Toute nouvelle fonction publique doit être accompagnée d'un test unitaire dans `tests/`.",
+        ])
+        return "\n".join(lines)
+
+def _analyze_ast_sources(
+    pkg_name: str,
+    sources: dict[str, str],
     forbidden_deps: list[tuple[str, str]] | None = None,
 ) -> ArchitectureReport:
-    """
-    Auditeur d'architecture logicielle basé sur les graphes à composition :
-    1. Extrait via AST les modules et les flèches d'import interne.
-    2. Vérifie l'absence de cycles d'imports (DAG strict).
-    3. Vérifie les règles d'architecture en couches (ex: ('core', 'web_ui') interdit).
-    """
-    pkg_path = Path(package_dir)
-    pkg_name = pkg_path.name
     modules: list[str] = []
     edges: list[tuple[str, str]] = []
 
-    for py_file in sorted(pkg_path.glob("*.py")):
-        if py_file.name == "__init__.py":
+    for filename, content in sorted(sources.items()):
+        p = Path(filename)
+        if p.suffix != ".py" or p.name == "__init__.py":
             continue
-        mod_name = py_file.stem
-        modules.append(mod_name)
-        tree = ast.parse(py_file.read_text(encoding="utf-8"), filename=str(py_file))
+        mod_name = p.stem
+        if mod_name not in modules:
+            modules.append(mod_name)
+        try:
+            tree = ast.parse(content, filename=filename)
+        except SyntaxError:
+            continue
         for node in ast.walk(tree):
             if isinstance(node, ast.ImportFrom) and node.level == 1 and node.module:
                 target = node.module.split(".")[0]
@@ -46,19 +92,17 @@ def audit_python_package(
                 if target != mod_name:
                     edges.append((mod_name, target))
 
-    unique_edges = sorted(set(edges))
+    mod_set = set(modules)
+    unique_edges = sorted({(u, v) for (u, v) in edges if v in mod_set})
 
-    # 1. Vérifier les violations de couches interdites
     violations: list[str] = []
     for src_forb, dst_forb in (forbidden_deps or []):
         if (src_forb, dst_forb) in unique_edges:
             violations.append(f"Violation architecturale : '{src_forb}' importe '{dst_forb}' (interdit).")
 
-    # 2. Détecter les cycles d'imports
     adj: dict[str, list[str]] = {m: [] for m in modules}
     for u, v in unique_edges:
-        if u in adj and v in adj:
-            adj[u].append(v)
+        adj[u].append(v)
 
     cycles: list[list[str]] = []
     visited: set[str] = set()
@@ -82,18 +126,37 @@ def audit_python_package(
     is_ok = (len(violations) == 0) and (len(cycles) == 0)
     return ArchitectureReport(
         is_valid=is_ok,
+        package_name=pkg_name,
         modules=modules,
         imports=unique_edges,
         cycles=cycles,
         layer_violations=violations,
     )
 
+def audit_python_package(
+    package_dir: str,
+    forbidden_deps: list[tuple[str, str]] | None = None,
+) -> ArchitectureReport:
+    """Audite un dossier local sur disque."""
+    pkg_path = Path(package_dir)
+    if not pkg_path.exists() or not pkg_path.is_dir():
+        raise FileNotFoundError(f"Dossier introuvable : {package_dir}")
+    sources = {
+        py_file.name: py_file.read_text(encoding="utf-8")
+        for py_file in sorted(pkg_path.glob("*.py"))
+    }
+    return _analyze_ast_sources(pkg_path.name, sources, forbidden_deps=forbidden_deps)
+
+def audit_uploaded_sources(
+    pkg_name: str,
+    files_dict: dict[str, str],
+    forbidden_deps: list[tuple[str, str]] | None = None,
+) -> ArchitectureReport:
+    """Audite un dictionnaire {nom_fichier.py: contenu} issu du sélecteur de dossier navigateur."""
+    return _analyze_ast_sources(pkg_name, files_dict, forbidden_deps=forbidden_deps)
+
 def build_code_architecture_schema() -> RelationalSchema:
-    """
-    Esquisse métier pour valider un plan de développement généré par un LLM codeur :
-    - Chaque Endpoint/Feature doit avoir un Module d'implémentation et un Test associé.
-    - Contrainte : le module testé par le Test doit être le même que le module de la Feature.
-    """
+    """Esquisse de validation d'un plan de développement IA."""
     return RelationalSchema(
         entities=["Module", "Feature", "UnitTest"],
         types={},
