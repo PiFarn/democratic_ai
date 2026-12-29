@@ -53,6 +53,7 @@ def make_openai_compat_backend(
     base_url: str = "http://localhost:11434/v1",
     model: str = "qwen2.5-coder:1.5b",
     api_key: str = "not-needed",
+    json_mode: bool = True,
 ) -> Callable[[str], str]:
     """Adaptateur universel pour Ollama, llama-server, LM Studio, vLLM ou API Cloud."""
     clean_base = base_url.rstrip("/")
@@ -71,7 +72,7 @@ def make_openai_compat_backend(
                 {"role": "user", "content": prompt},
             ],
             "temperature": 0.1,
-            "response_format": {"type": "json_object"},
+            **({"response_format": {"type": "json_object"}} if json_mode else {}),
         }).encode("utf-8")
 
         req = urllib.request.Request(

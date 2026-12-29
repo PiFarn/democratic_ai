@@ -331,7 +331,7 @@ HTML_ARCHITECT = r"""<!DOCTYPE html>
       const repo = document.getElementById("repo-select").value || ".";
       const res = await fetch("/api/guided-step", { method: "POST", body: JSON.stringify({ repo, target_file: document.getElementById("cog-code-file").value, spec: document.getElementById("cog-code-spec").value, use_llm: useLlm }) });
       const d = await res.json();
-      box.value = d.mode === "prompt" ? d.prompt : (d.is_valid ? "✅ Code validé :\n" + d.code : "❌ Rejeté :\n" + d.diagnostic);
+      box.value = d.mode === "prompt" ? d.prompt : (d.is_valid ? "✅ Code validé :\n" + d.code : "❌ Rejeté :\n" + (d.diagnostic || d.error));
     }
 
     async function checkHardwareLlm() {
