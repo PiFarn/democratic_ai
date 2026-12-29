@@ -5,7 +5,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 import webbrowser
 
-from .agent_orchestrator import InteractiveConeClarifier, PatchworkWebSynthesizer, SketchGuidedCoder, WebMemoryStore, apply_validated_patch, extract_cone_slots_from_text
+from .agent_orchestrator import FeatureOrchestrator, InteractiveConeClarifier, PatchworkWebSynthesizer, SketchGuidedCoder, WebMemoryStore, apply_validated_patch, extract_cone_slots_from_text
 from .web_researcher import search_and_synthesize_web
 from .ai_discovery import TrameOpenWorldReasoner, align_agents_via_patchwork, discover_sketch_from_data
 from .apps import auditer_factures, fusionner_textes_csv, verifier_planning
@@ -184,6 +184,7 @@ HTML_ARCHITECT = r"""<!DOCTYPE html>
         <button class="btn" onclick="runGuidedStep(false, false)">Générer micro-prompt (LLM externe)</button>
         <button class="btn-green" onclick="runGuidedStep(true, false)">Générer 1 étape (LLM local)</button>
         <button class="btn-sec" onclick="runGuidedStep(true, true)">Pipeline complet (Interfaces → Code → Tests)</button>
+        <button class="btn" style="background:#7c3aed;" onclick="runBuildFeature()">Module + Tests & Mémoriser (MES)</button>
       </div>
       <textarea id="cog-code-out" style="height:130px; font-size:12px; margin-top:10px; display:none;"></textarea>
     </div>
@@ -431,6 +432,17 @@ HTML_ARCHITECT = r"""<!DOCTYPE html>
       document.getElementById("cog-syn-out").innerHTML = `<pre style="white-space:pre-wrap;">${d.context}</pre>`;
     }
 
+    async function runBuildFeature() {
+      const box = document.getElementById("cog-code-out");
+      box.style.display = "block"; box.value = "⏳ Génération multi-fichiers (Module + Tests) et consolidation MES...";
+      const repo = document.getElementById("repo-select").value || ".";
+      const res = await fetch("/api/build-feature", { method: "POST", body: JSON.stringify({ repo, target_file: document.getElementById("cog-code-file").value, spec: document.getElementById("cog-code-spec").value, model: document.getElementById("active-llm-model").value }) });
+      const d = await res.json();
+      if (!d.ok || !d.is_valid) { box.value = "❌ " + (d.diagnostic || d.error); return; }
+      const filesTxt = Object.entries(d.files || {}).map(([k, v]) => `=== ${k} ===\n${v}`).join("\n\n");
+      box.value = `✅ ${d.diagnostic} (Concept MES : ${d.memory.concept}, niveau ${d.memory.level})\n\n${filesTxt}`;
+    }
+
     async function runGuidedStep(useLlm, fullPipeline) {
       const box = document.getElementById("cog-code-out");
       box.style.display = "block"; box.value = "⏳ Génération et vérification catégorique en cours...";
@@ -585,7 +597,15 @@ class _AppHandler(BaseHTTPRequestHandler):
         body = json.loads(self.rfile.read(length).decode("utf-8"))
         default_v1 = "http://" + "127.0.0.1" + ":" + "8080" + "/v1"
         try:
-            if self.path == "/api/apply-patch":
+            if self.path == "/api/build-feature":
+                repo = body.get("repo", ".")
+                tfile = body.get("target_file", "new_feature.py")
+                spec = body.get("spec", "")
+                fname = Path(tfile).stem
+                llm_fn = make_openai_compat_backend(base_url=body.get("url", default_v1), model=body.get("model", "qwen2.5-coder-1.5b-instruct"), json_mode=False)
+                delivery = FeatureOrchestrator(repo).build_and_memorize(fname, tfile, spec, llm_fn)
+                out = json.dumps({"ok": True, "is_valid": delivery.is_valid, "files": delivery.files_generated, "memory": delivery.memory_record, "diagnostic": delivery.diagnostic}, ensure_ascii=False).encode("utf-8")
+            elif self.path == "/api/apply-patch":
                 msg = apply_validated_patch(body.get("repo", "."), body.get("target_file", "core.py"), body.get("code", ""))
                 out = json.dumps({"ok": True, "message": msg}, ensure_ascii=False).encode("utf-8")
             elif self.path == "/api/mes-memory":
