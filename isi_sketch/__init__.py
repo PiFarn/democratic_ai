@@ -114,3 +114,5 @@ from .ai_discovery import (
     align_agents_via_patchwork,
     discover_sketch_from_data,
 )
+
+from .code_architect import ArchitectureReport, audit_python_package, build_code_architecture_schema

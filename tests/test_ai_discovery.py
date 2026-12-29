@@ -30,3 +30,19 @@ def test_patchwork_agent_alignment_and_trame_open_world():
     )
     assert reasoner.unknown_elements() == ("e3",)
     assert reasoner.query_universal_property(("p1", "p2"), {("e1", "p1"), ("e1", "p2"), ("e2", "p1")}) == ("e1",)
+
+def test_code_architect_ast_audit_and_plan_guardrail():
+    from isi_sketch.code_architect import audit_python_package, build_code_architecture_schema
+    from isi_sketch import CertifiedKnowledgeExtractor
+
+    rep = audit_python_package("isi_sketch", forbidden_deps=[("core", "web_ui")])
+    assert rep.is_valid is True
+    assert len(rep.modules) >= 15
+
+    schema = build_code_architecture_schema()
+    ext = CertifiedKnowledgeExtractor(schema)
+    ok_rep = ext.extract_from_text(
+        "Ajout feature",
+        lambda _: '{"tables": {"Module": ["library"], "Feature": ["svg"], "UnitTest": ["test_svg"]}, "relations": {"feature_module": {"svg": "library"}, "test_feature": {"test_svg": "svg"}, "test_module": {"test_svg": "library"}}}',
+    )
+    assert ok_rep.is_valid is True

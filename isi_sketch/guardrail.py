@@ -31,7 +31,14 @@ class CategoricalGuardrail:
                 columns=llm_payload.get("relations", {}),
             )
             return ValidationReport(is_valid=True, model=model)
-        except (ValueError, KeyError) as exc:
+        except KeyError as exc:
+            feedback = (
+                f"HALLUCINATION DÉTECTÉE (Clé manquante {exc}) : "
+                f"chaque élément déclaré dans tables doit avoir une entrée correspondante dans chaque relation. "
+                f"Vérifiez que tous les identifiants sont présents dans relations."
+            )
+            return ValidationReport(is_valid=False, error_message=feedback)
+        except ValueError as exc:
             feedback = (
                 f"HALLUCINATION DÉTECTÉE (Violation d'esquisse) : {exc}. "
                 "Corrigez les identifiants inventés ou les relations contradictoires."

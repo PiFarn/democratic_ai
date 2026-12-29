@@ -2,6 +2,11 @@
 
 `isi_sketch` est une bibliothèque Python sans dépendance externe qui apporte une **couche de vérification logique et structurelle** aux modèles d'Intelligence Artificielle (LLM locaux ou en ligne) ainsi qu'aux bases de données, fondée sur la **théorie des esquisses, trames et patchworks** (C. Ehresmann, C. Lair, A. Molinier).
 
+### Vision : Pourquoi coupler les LLM à la Théorie des Esquisses ?
+
+1. **Rendre les petits LLM locaux (1.5B–3B sur CPU/iGPU) viables sans gros GPU** : Un modèle léger est rapide et privé, mais sujet aux erreurs relationnelles. Couplé en boucle fermée (`refine_loop`) à une esquisse, chaque erreur logique est rejetée avec un diagnostic précis qui force le petit modèle à s'auto-corriger, atteignant la fiabilité d'un modèle géant.
+2. **Passer du mimétisme statistique à un apprentissage structurel réel** : Plutôt que de mémoriser des fréquences de mots, `isi_sketch` permet d'**induire la structure profonde** d'un domaine (`discover_sketch_from_data`), de **transférer des raisonnements** d'un domaine à un autre par foncteurs ($\Sigma_F, \Delta_F, \Pi_F$) et de produire des **déductions constructives et explicables** (`TrameSemantics`).
+
 ---
 
 ## À quoi ça sert concrètement quand on utilise une IA ?
@@ -16,7 +21,7 @@ Vous définissez vos règles métier (ex. : *« toute facture doit pointer vers 
 python examples/1_extracteur_emails_contrats.py --backend mock
 
 # Avec votre serveur local llama.cpp / Ollama (ex: Qwen 1.5B rapide sur CPU/iGPU)
-python examples/1_extracteur_emails_contrats.py --backend local --url http://127.0.0 --model qwen2.5-coder-1.5b-instruct
+python examples/1_extracteur_emails_contrats.py --backend local --url http://127.0.0.1:8080/v1 --model qwen2.5-coder-1.5b-instruct
 
 # Avec n'importe quelle IA en ligne (ChatGPT, Claude, Gemini) par copier-coller guidé
 python examples/1_extracteur_emails_contrats.py --backend browser
