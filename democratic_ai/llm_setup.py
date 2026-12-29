@@ -23,6 +23,7 @@ class HardwareProfile:
     install_commands: list[str]
     active_server_url: str | None
     local_gguf_files: list[str]
+    loaded_models: list[str]
 
 def _detect_ram_gb() -> float:
     try:
@@ -57,18 +58,25 @@ def _detect_gpu() -> tuple[str, str]:
                 return "CPU / iGPU léger", line.split(":")[-1].strip()
     return "CPU seul", platform.processor() or "Processeur standard"
 
-def _probe_local_servers() -> str | None:
+def _probe_local_servers() -> tuple[str | None, list[str]]:
     h = "127.0.0.1"
     for port in ("8080", "11434"):
         base = "http://" + h + ":" + port
-        for path in ("/v1/models", "/health"):
-            try:
-                with urllib.request.urlopen(base + path, timeout=2.5) as resp:
-                    if resp.status in (200, 503):
-                        return base + "/v1"
-            except Exception:
-                continue
-    return None
+        try:
+            with urllib.request.urlopen(base + "/v1/models", timeout=2.5) as resp:
+                if resp.status == 200:
+                    payload = json.loads(resp.read().decode("utf-8"))
+                    models = [m.get("id", "") for m in payload.get("data", []) if m.get("id")]
+                    return base + "/v1", models
+        except Exception:
+            pass
+        try:
+            with urllib.request.urlopen(base + "/health", timeout=2.0) as resp:
+                if resp.status in (200, 503):
+                    return base + "/v1", []
+        except Exception:
+            continue
+    return None, []
 
 def _find_local_gguf() -> list[str]:
     found: list[str] = []
@@ -83,7 +91,7 @@ def inspect_hardware_and_llm() -> HardwareProfile:
     ram_gb = _detect_ram_gb()
     cores = os.cpu_count() or 4
     gpu_backend, gpu_name = _detect_gpu()
-    active_url = _probe_local_servers()
+    active_url, loaded_models = _probe_local_servers()
     local_ggufs = _find_local_gguf()
 
     if "CUDA" in gpu_backend or ram_gb >= 24.0:
@@ -124,6 +132,7 @@ def inspect_hardware_and_llm() -> HardwareProfile:
         install_commands=cmds,
         active_server_url=active_url,
         local_gguf_files=local_ggufs,
+        loaded_models=loaded_models,
     )
 
 def download_recommended_gguf(target_dir: str = "models") -> str:

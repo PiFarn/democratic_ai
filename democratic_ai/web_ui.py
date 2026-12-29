@@ -5,7 +5,8 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 import webbrowser
 
-from .agent_orchestrator import InteractiveConeClarifier, PatchworkWebSynthesizer, SketchGuidedCoder, WebMemoryStore, apply_validated_patch
+from .agent_orchestrator import InteractiveConeClarifier, PatchworkWebSynthesizer, SketchGuidedCoder, WebMemoryStore, apply_validated_patch, extract_cone_slots_from_text
+from .web_researcher import search_and_synthesize_web
 from .ai_discovery import TrameOpenWorldReasoner, align_agents_via_patchwork, discover_sketch_from_data
 from .apps import auditer_factures, fusionner_textes_csv, verifier_planning
 from .code_architect import (
@@ -215,23 +216,26 @@ HTML_ARCHITECT = r"""<!DOCTYPE html>
   <div id="tab-cog" class="panel">
     <div class="grid2">
       <div class="card">
-        <h3 style="margin-top:0; font-size:16px;">Clarificateur par Cône Projectif</h3>
-        <p style="font-size:12px; color:var(--muted);">Détecte les paramètres manquants avant d'interroger le LLM.</p>
-        <textarea id="cog-clar-json" style="height:95px; font-size:12px;">{"projections": {"lang": "Quel langage ?", "cible": "Quel fichier cible ?"}, "known": {"lang": "Python"}}</textarea>
-        <button class="btn" style="margin-top:8px;" onclick="runClarify()">Évaluer les manques</button>
+        <h3 style="margin-top:0; font-size:16px;">1. Clarificateur en Langage Naturel (Cône Projectif)</h3>
+        <p style="font-size:12px; color:var(--muted);">Décrivez votre besoin en français : l'agent extrait ce qui est connu et pose uniquement la question manquante.</p>
+        <textarea id="cog-clar-text" style="height:75px; font-size:13px;" placeholder="Ex: Je veux ajouter une fonction de tri en Python"></textarea>
+        <div style="display:flex; gap:8px; margin-top:8px;">
+          <button class="btn" onclick="runClarifyNL()">Analyser la demande</button>
+          <button class="btn-sec" onclick="clarKnown={}; document.getElementById('cog-clar-out').innerHTML='';">Réinitialiser</button>
+        </div>
         <div id="cog-clar-out" style="font-size:12px; margin-top:8px;"></div>
       </div>
       <div class="card">
-        <h3 style="margin-top:0; font-size:16px;">Synthèse Multi-Sources (Patchwork Web)</h3>
-        <p style="font-size:12px; color:var(--muted);">Aligne plusieurs sources et isole consensus vs contradictions.</p>
-        <textarea id="cog-syn-json" style="height:95px; font-size:12px;">{"Source_A": [["Python", "version", "3.14"], ["Lair", "sujet", "Esquisses"]], "Source_B": [["Python", "version", "3.14"], ["Lair", "sujet", "Topologie"]]}</textarea>
-        <button class="btn-green" style="margin-top:8px;" onclick="runSynthesize()">Fusionner & Détecter conflits</button>
+        <h3 style="margin-top:0; font-size:16px;">2. Recherche Web & Synthèse Patchwork</h3>
+        <p style="font-size:12px; color:var(--muted);">Interroge le web, extrait les faits via votre LLM local et isole consensus vs contradictions.</p>
+        <input type="text" id="cog-web-query" value="Python 3.14 release features" placeholder="Votre recherche internet...">
+        <button class="btn-green" style="margin-top:8px;" onclick="runWebSearch()">Rechercher & Synthétiser (Patchwork)</button>
         <div id="cog-syn-out" style="font-size:12px; margin-top:8px;"></div>
       </div>
     </div>
     <div class="card">
-      <h3 style="margin-top:0; font-size:16px;">Mémoire Évolutive Hiérarchique (MES — A. Ehresmann)</h3>
-      <p style="font-size:12px; color:var(--muted);">Consolide des motifs en concepts-colimites (K_t -> K_{t+1}) et retrouve les solutions analogues par principe de multiplicité.</p>
+      <h3 style="margin-top:0; font-size:16px;">3. Mémoire Évolutive Hiérarchique Persistante (MES — A. Ehresmann)</h3>
+      <p style="font-size:12px; color:var(--muted);">Sauvegardée automatiquement dans <code>.democratic_ai_memory.json</code> : consolide les motifs en concepts-colimites et rappelle les analogies.</p>
       <div class="grid2" style="margin-bottom:8px;">
         <input type="text" id="mes-concept" value="ValidationDonnees" placeholder="Nom du concept-colimite">
         <input type="text" id="mes-pattern" value="SchemaStrictCQL" placeholder="Nom du pattern">
@@ -252,6 +256,10 @@ HTML_ARCHITECT = r"""<!DOCTYPE html>
         <button class="btn-sec" onclick="checkHardwareLlm()">Actualiser</button>
       </div>
       <div id="hw-info" style="font-size:13px; margin-top:12px;">Analyse en cours...</div>
+      <div style="margin-top:10px; display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+        <label style="font-size:12px; font-weight:700;">Modèle actif pour l'UI :</label>
+        <select id="active-llm-model" style="max-width:340px;"><option value="qwen2.5-coder-1.5b-instruct">qwen2.5-coder-1.5b-instruct</option></select>
+      </div>
       <div id="hw-install-box" style="display:none; margin-top:12px;" class="step">
         <span class="step-title">Commandes d'installation adaptées à votre PC :</span>
         <textarea id="hw-cmds" style="height:85px; font-size:12px;"></textarea>
@@ -397,10 +405,24 @@ HTML_ARCHITECT = r"""<!DOCTYPE html>
       document.getElementById("mes-out").innerHTML = `<div class="ok">✅ État K_${d.time_step} — Concept <strong>${d.concept}</strong> (niveau ${d.level}, ${d.total_patterns} pattern(s)). Analogies trouvées : <strong>${d.analogous_patterns.join(", ") || "aucune encore"}</strong></div>`;
     }
 
-    async function runClarify() {
-      const res = await fetch("/api/clarify", { method: "POST", body: document.getElementById("cog-clar-json").value });
+    let clarKnown = {};
+    async function runClarifyNL() {
+      const box = document.getElementById("cog-clar-out");
+      box.innerText = "⏳ Extraction des projections connues...";
+      const res = await fetch("/api/clarify", { method: "POST", body: JSON.stringify({ user_text: document.getElementById("cog-clar-text").value, known: clarKnown }) });
       const d = await res.json();
-      document.getElementById("cog-clar-out").innerHTML = d.is_complete ? `<pre>${d.compiled_brief}</pre>` : `<strong>Question minimale :</strong> ${d.next_question} <em>(manquant : ${d.missing.join(", ")})</em>`;
+      if (d.known) clarKnown = d.known;
+      box.innerHTML = d.is_complete
+        ? `<div class="ok"><pre style="margin:0;">${d.compiled_brief}</pre></div>`
+        : `<div class="step"><strong>Connu :</strong> ${JSON.stringify(clarKnown)}<br><strong>Question minimale :</strong> ${d.next_question}</div>`;
+    }
+
+    async function runWebSearch() {
+      const box = document.getElementById("cog-syn-out");
+      box.innerText = "⏳ Recherche web et alignement Patchwork en cours...";
+      const res = await fetch("/api/web-search", { method: "POST", body: JSON.stringify({ query: document.getElementById("cog-web-query").value }) });
+      const d = await res.json();
+      box.innerHTML = d.ok ? `<pre style="white-space:pre-wrap;">${d.context}</pre>` : `<div class="err">❌ ${d.error}</div>`;
     }
 
     async function runSynthesize() {
@@ -413,7 +435,7 @@ HTML_ARCHITECT = r"""<!DOCTYPE html>
       const box = document.getElementById("cog-code-out");
       box.style.display = "block"; box.value = "⏳ Génération et vérification catégorique en cours...";
       const repo = document.getElementById("repo-select").value || ".";
-      const res = await fetch("/api/guided-step", { method: "POST", body: JSON.stringify({ repo, target_file: document.getElementById("cog-code-file").value, spec: document.getElementById("cog-code-spec").value, use_llm: useLlm, full_pipeline: fullPipeline }) });
+      const res = await fetch("/api/guided-step", { method: "POST", body: JSON.stringify({ repo, target_file: document.getElementById("cog-code-file").value, spec: document.getElementById("cog-code-spec").value, use_llm: useLlm, full_pipeline: fullPipeline, model: document.getElementById("active-llm-model").value }) });
       const d = await res.json();
       if (!d.ok) { box.value = "❌ " + d.error; return; }
       if (d.mode === "prompt") { box.value = d.prompt; return; }
@@ -428,8 +450,13 @@ HTML_ARCHITECT = r"""<!DOCTYPE html>
       const res = await fetch("/api/hw-llm", { method: "POST", body: "{}" });
       const data = await res.json();
       const badge = data.active_server_url ? `<span class="badge" style="background:var(--ok-bg);color:var(--ok-fg);">Serveur actif : ${data.active_server_url}</span>` : `<span class="badge" style="background:var(--err-bg);color:var(--err-fg);">Aucun serveur actif</span>`;
-      const ggufs = (data.local_gguf_files && data.local_gguf_files.length) ? `<br><strong>Modèles .gguf :</strong> ${data.local_gguf_files.join(", ")}` : "";
-      document.getElementById("hw-info").innerHTML = `${badge} <strong>${data.ram_gb} Go RAM</strong> | <strong>${data.cpu_cores} cœurs</strong> | <strong>${data.gpu_backend}</strong><br><strong>Recommandation :</strong> ${data.recommended_model_name}${ggufs}`;
+      const loaded = (data.loaded_models && data.loaded_models.length) ? `<br><strong>Modèles exposés par le serveur :</strong> <span style="color:var(--ok-fg); font-weight:700;">${data.loaded_models.join(", ")}</span>` : "";
+      const ggufs = (data.local_gguf_files && data.local_gguf_files.length) ? `<br><strong>Fichiers .gguf sur disque :</strong> ${data.local_gguf_files.join(", ")}` : "";
+      document.getElementById("hw-info").innerHTML = `${badge} <strong>${data.ram_gb} Go RAM</strong> | <strong>${data.cpu_cores} cœurs</strong> | <strong>${data.gpu_backend}</strong>${loaded}<br><strong>Recommandation :</strong> ${data.recommended_model_name}${ggufs}`;
+      if (data.loaded_models && data.loaded_models.length) {
+        const sel = document.getElementById("active-llm-model");
+        sel.innerHTML = data.loaded_models.map(m => `<option value="${m}">${m}</option>`).join("");
+      }
       document.getElementById("hw-install-box").style.display = "block";
       document.getElementById("hw-cmds").value = (data.install_commands || []).join("\n");
     }
@@ -565,8 +592,18 @@ class _AppHandler(BaseHTTPRequestHandler):
                 res = _WEB_MES.record_and_recall(body.get("concept", "Concept"), body.get("pattern", "Pattern1"), body.get("nodes", []))
                 out = json.dumps({"ok": True, **res}, ensure_ascii=False).encode("utf-8")
             elif self.path == "/api/clarify":
-                step = InteractiveConeClarifier(body.get("projections", {})).evaluate(body.get("known", {}))
-                out = json.dumps({"ok": True, "is_complete": step.is_complete, "missing": list(step.missing_slots), "next_question": step.next_question, "compiled_brief": step.compiled_brief}, ensure_ascii=False).encode("utf-8")
+                projs = body.get("projections") or {"langage": "Quel langage cible ?", "module": "Dans quel fichier ?", "objectif": "Quel est l'objectif précis ?"}
+                clar = InteractiveConeClarifier(projs)
+                if body.get("user_text", "").strip():
+                    llm_fn = make_openai_compat_backend(base_url=body.get("url", default_v1), model=body.get("model", "qwen2.5-coder-1.5b-instruct"), json_mode=True)
+                    step = extract_cone_slots_from_text(clar, body["user_text"], llm_fn, body.get("known", {}))
+                else:
+                    step = clar.evaluate(body.get("known", {}))
+                out = json.dumps({"ok": True, "is_complete": step.is_complete, "known": step.known_slots, "missing": list(step.missing_slots), "next_question": step.next_question, "compiled_brief": step.compiled_brief}, ensure_ascii=False).encode("utf-8")
+            elif self.path == "/api/web-search":
+                llm_fn = make_openai_compat_backend(base_url=body.get("url", default_v1), model=body.get("model", "qwen2.5-coder-1.5b-instruct"), json_mode=False)
+                rep = search_and_synthesize_web(body.get("query", ""), llm_fn)
+                out = json.dumps({"ok": True, "context": rep.compact_llm_context, "conflicts": len(rep.conflicts)}, ensure_ascii=False).encode("utf-8")
             elif self.path == "/api/synthesize":
                 raw = {k: [tuple(t) for t in v] for k, v in body.get("sources", {}).items()}
                 rep = PatchworkWebSynthesizer().synthesize(raw)

@@ -197,14 +197,16 @@ def apply_validated_patch(repo_dir: str, target_file: str, code: str) -> str:
     return f"Fichier écrit avec succès et certifié sain : {dest}"
 
 class WebMemoryStore:
-    """Façade simple autour de MemoryEvolutiveSystem pour l'interface web."""
-    def __init__(self) -> None:
-        self.mes = MemoryEvolutiveSystem()
+    """Façade persistante autour de MemoryEvolutiveSystem pour l'interface web."""
+    def __init__(self, storage_path: str = ".democratic_ai_memory.json") -> None:
+        self.storage_path = storage_path
+        self.mes = load_mes_from_file(storage_path)
 
     def record_and_recall(self, concept: str, pattern_name: str, nodes: list[str]) -> dict[str, object]:
         self.mes.consolidate_new_observations(nodes, [])
         pat = Pattern(pattern_name, 0, tuple(Object(n) for n in nodes))
         col = self.mes.bind_pattern_to_concept(concept, pat)
+        save_mes_to_file(self.mes, self.storage_path)
         analogues = [p.name for p in self.mes.find_analogous_patterns(pattern_name)]
         return {
             "time_step": self.mes.current_time,
@@ -213,3 +215,37 @@ class WebMemoryStore:
             "total_patterns": len(col.patterns),
             "analogous_patterns": analogues,
         }
+
+import json
+import re
+from .mes import load_mes_from_file, save_mes_to_file
+
+def extract_cone_slots_from_text(
+    clarifier: InteractiveConeClarifier,
+    user_text: str,
+    llm_fn: Callable[[str], str],
+    existing_known: dict[str, str] | None = None,
+) -> ClarificationStep:
+    """
+    Utilise un LLM léger (JSON mode) pour extraire automatiquement les projections
+    connues depuis une phrase libre en français, puis évalue les manques via la trame.
+    """
+    keys = list(clarifier.required_projections.keys())
+    prompt = (
+        f"Extrais les valeurs mentionnées dans le texte utilisateur pour les clés suivantes : {keys}.\n"
+        f"Réponds UNIQUEMENT par un objet JSON valide {{clé: valeur_ou_chaine_vide}}. Ne devine rien.\n"
+        f"Texte utilisateur : {user_text}"
+    )
+    known = dict(existing_known or {})
+    try:
+        raw = llm_fn(prompt).strip()
+        m = re.search(r"\{.*\}", raw, flags=re.DOTALL)
+        if m:
+            parsed = json.loads(m.group(0))
+            for k in keys:
+                val = str(parsed.get(k, "")).strip()
+                if val and val.lower() not in ("null", "none", "inconnu", "n/a"):
+                    known[k] = val
+    except Exception:
+        pass
+    return clarifier.evaluate(known)

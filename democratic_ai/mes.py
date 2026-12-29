@@ -142,3 +142,39 @@ class MemoryEvolutiveSystem:
         incl = Functor(sk, next_sk, {o: o for o in sk.objects}, {a: a for a in sk.arrows})
         self.transitions.append(TransitionFunctor(t_prev, t_next, incl, "Absorption d'observations"))
         return t_next
+
+import json
+from pathlib import Path
+
+def save_mes_to_file(mes: MemoryEvolutiveSystem, filepath: str | Path) -> None:
+    """Sauvegarde les concepts-colimites et patterns d'un MES sur disque (JSON)."""
+    data = {
+        "concepts": {
+            cname: {
+                "level": col.level,
+                "patterns": [
+                    {"name": p.name, "level": p.level, "nodes": [str(n.value) for n in p.nodes]}
+                    for p in col.patterns
+                ],
+            }
+            for cname, col in mes.concepts.items()
+        }
+    }
+    p = Path(filepath)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
+
+def load_mes_from_file(filepath: str | Path) -> MemoryEvolutiveSystem:
+    """Recharge un MES depuis un fichier JSON persistant."""
+    mes = MemoryEvolutiveSystem()
+    p = Path(filepath)
+    if not p.exists():
+        return mes
+    raw = json.loads(p.read_text(encoding="utf-8"))
+    for cname, cdata in raw.get("concepts", {}).items():
+        for pdata in cdata.get("patterns", []):
+            nodes = pdata.get("nodes", [])
+            mes.consolidate_new_observations(nodes, [])
+            pat = Pattern(pdata["name"], pdata.get("level", 0), tuple(Object(n) for n in nodes))
+            mes.bind_pattern_to_concept(cname, pat)
+    return mes
