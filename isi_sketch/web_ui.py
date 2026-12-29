@@ -16,7 +16,9 @@ from .code_architect import (
     build_patch_repair_prompt,
     simulate_patch_on_package,
 )
+from dataclasses import asdict
 from .library import StandardSketches
+from .llm_setup import download_recommended_gguf, inspect_hardware_and_llm
 from .llm_agent import CertifiedKnowledgeExtractor, make_openai_compat_backend
 from .logic import And, EqPath, ForAll, UniqueKey, syntaxize_theory
 
@@ -309,7 +311,32 @@ HTML_ARCHITECT = r"""<!DOCTYPE html>
       refreshAll();
     }
 
+    async function checkHardwareLlm() {
+      const res = await fetch("/api/hw-llm", { method: "POST", body: "{}" });
+      const data = await res.json();
+      const box = document.getElementById("hw-info");
+      const statusBadge = data.active_server_url
+        ? `<span class="badge" style="background:#dcfce7;color:#166534;">Serveur actif : ${data.active_server_url}</span>`
+        : `<span class="badge" style="background:#fee2e2;color:#991b1b;">Aucun serveur actif</span>`;
+      const ggufs = (data.local_gguf_files && data.local_gguf_files.length)
+        ? `<br><strong>Fichiers .gguf détectés :</strong> ${data.local_gguf_files.join(", ")}`
+        : "";
+      box.innerHTML = `${statusBadge} <strong>${data.ram_gb} Go RAM</strong> | <strong>${data.cpu_cores} cœurs</strong> | <strong>${data.gpu_backend}</strong> (${data.gpu_name})<br><strong>Recommandation (${data.tier}) :</strong> ${data.recommended_model_name}${ggufs}`;
+      document.getElementById("hw-install-box").style.display = "block";
+      document.getElementById("hw-cmds").value = (data.install_commands || []).join("\n");
+    }
+
+    async function triggerGgufDownload() {
+      const msg = document.getElementById("hw-dl-msg");
+      msg.innerText = "⏳ Téléchargement en cours depuis Hugging Face (peut prendre 1 à 2 min)...";
+      const res = await fetch("/api/hw-download", { method: "POST", body: "{}" });
+      const data = await res.json();
+      msg.innerText = data.ok ? "✅ Téléchargé dans : " + data.path : "❌ Erreur : " + data.error;
+      checkHardwareLlm();
+    }
+
     window.addEventListener("DOMContentLoaded", async () => {
+      checkHardwareLlm();
       const res = await fetch("/api/list-dirs", { method: "POST", body: "{}" });
       const data = await res.json();
       if (data.dirs && data.dirs.length) {
@@ -318,6 +345,21 @@ HTML_ARCHITECT = r"""<!DOCTYPE html>
       refreshAll();
     });
   </script>
+  <!-- 5. DIAGNOSTIC MATÉRIEL & INSTALLATION LLM LOCAL -->
+  <div class="card">
+    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+      <h3 style="margin:0; font-size:16px;">Configuration & Installation LLM Local (Adapté à votre PC)</h3>
+      <button class="btn-sec" onclick="checkHardwareLlm()">Actualiser le diagnostic</button>
+    </div>
+    <div id="hw-info" style="font-size:13px; margin-top:10px;">Chargement de la configuration matérielle...</div>
+    <div id="hw-install-box" style="display:none; margin-top:10px;" class="step">
+      <span class="step-title">Installation rapide recommandée pour votre machine :</span>
+      <textarea id="hw-cmds" style="height:85px; font-size:12px;"></textarea>
+      <button class="btn" style="margin-top:8px;" onclick="triggerGgufDownload()">Télécharger automatiquement le modèle GGUF recommandé</button>
+      <div id="hw-dl-msg" style="font-size:13px; margin-top:6px;"></div>
+    </div>
+  </div>
+
 </body>
 </html>"""
 
@@ -406,7 +448,12 @@ class _AppHandler(BaseHTTPRequestHandler):
         length = int(self.headers.get("Content-Length", "0"))
         body = json.loads(self.rfile.read(length).decode("utf-8"))
         try:
-            if self.path == "/api/list-dirs":
+            if self.path == "/api/hw-llm":
+                out = json.dumps({"ok": True, **asdict(inspect_hardware_and_llm())}, ensure_ascii=False).encode("utf-8")
+            elif self.path == "/api/hw-download":
+                path = download_recommended_gguf("models")
+                out = json.dumps({"ok": True, "path": path}, ensure_ascii=False).encode("utf-8")
+            elif self.path == "/api/list-dirs":
                 cwd = Path.cwd()
                 candidates = ["."]
                 if cwd.parent.exists():

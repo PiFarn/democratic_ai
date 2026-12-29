@@ -4,6 +4,7 @@ import sys
 
 from .core import Object
 from .code_architect import compare_with_git_head, install_git_pre_push_hook
+from .llm_setup import download_recommended_gguf, inspect_hardware_and_llm
 from .web_ui import launch_web_ui
 from .cql import export_migration_report, migrate_pi, migrate_pullback, migrate_sigma
 from .io import load_functor_json, load_model_json, load_sketch_json, save_model_json, save_sketch_json
@@ -50,6 +51,11 @@ def main(argv: list[str] | None = None) -> int:
     p_guard.add_argument("--repo", default=".")
     p_hook = sub.add_parser("install-hook", help="Installe le garde-fou automatique .git/hooks/pre-push.")
     p_hook.add_argument("--repo", default=".")
+
+    # 0c. setup-llm
+    p_llm = sub.add_parser("setup-llm", help="Diagnostique le matériel (RAM/CPU/GPU) et aide à installer un LLM local léger.")
+    p_llm.add_argument("--download", action="store_true", help="Télécharge le modèle GGUF recommandé.")
+    p_llm.add_argument("--dir", default="models")
 
     # 0. ui
     p_ui = sub.add_parser("ui", help="Lance l'interface web locale des assistants pratiques.")
