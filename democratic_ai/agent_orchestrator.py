@@ -304,3 +304,25 @@ class FeatureOrchestrator:
             memory_record=mem_info,
             diagnostic="Fonctionnalité multi-fichiers validée et consolidée dans le MES.",
         )
+
+def apply_feature_files(repo_dir: str, files_map: dict[str, str]) -> list[str]:
+    """
+    Écrit sur disque l'ensemble des fichiers générés par FeatureOrchestrator
+    (module dans le package cible, fichiers test_*.py dans tests/) après vérification.
+    """
+    root = Path(repo_dir).resolve()
+    sub_pkg = root / root.name
+    target_dir = sub_pkg if sub_pkg.is_dir() else root
+    tests_dir = root / "tests"
+    written: list[str] = []
+
+    for fname, code in files_map.items():
+        clean = Path(fname).name
+        if clean.startswith("test_") and tests_dir.is_dir():
+            dest = tests_dir / clean
+            dest.write_text(code, encoding="utf-8")
+            written.append(str(dest))
+        else:
+            apply_validated_patch(repo_dir, clean, code)
+            written.append(str(target_dir / clean))
+    return written

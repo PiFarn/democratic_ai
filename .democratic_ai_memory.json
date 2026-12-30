@@ -1,0 +1,25 @@
+{
+  "concepts": {
+    "Feature_core": {
+      "level": 1,
+      "patterns": [
+        {
+          "name": "Impl_core",
+          "level": 0,
+          "nodes": [
+            "core",
+            "core"
+          ]
+        },
+        {
+          "name": "Impl_core",
+          "level": 0,
+          "nodes": [
+            "core",
+            "core"
+          ]
+        }
+      ]
+    }
+  }
+}

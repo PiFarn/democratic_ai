@@ -5,7 +5,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 import webbrowser
 
-from .agent_orchestrator import FeatureOrchestrator, InteractiveConeClarifier, PatchworkWebSynthesizer, SketchGuidedCoder, WebMemoryStore, apply_validated_patch, extract_cone_slots_from_text
+from .agent_orchestrator import FeatureOrchestrator, apply_feature_files, InteractiveConeClarifier, PatchworkWebSynthesizer, SketchGuidedCoder, WebMemoryStore, apply_validated_patch, extract_cone_slots_from_text
 from .web_researcher import search_and_synthesize_web
 from .ai_discovery import TrameOpenWorldReasoner, align_agents_via_patchwork, discover_sketch_from_data
 from .apps import auditer_factures, fusionner_textes_csv, verifier_planning
@@ -186,6 +186,7 @@ HTML_ARCHITECT = r"""<!DOCTYPE html>
         <button class="btn-green" onclick="runGuidedStep(true, false)">Générer 1 étape (LLM local)</button>
         <button class="btn-sec" onclick="runGuidedStep(true, true)">Pipeline complet (Interfaces → Code → Tests)</button>
         <button class="btn" style="background:#7c3aed;" onclick="runBuildFeature()">Module + Tests & Mémoriser (MES)</button>
+        <button class="btn-green" id="btn-write-feature" disabled onclick="runWriteFeature()">Écrire Module + Tests sur disque</button>
       </div>
       <textarea id="cog-code-out" style="height:130px; font-size:12px; margin-top:10px; display:none;"></textarea>
     </div>
@@ -433,7 +434,19 @@ HTML_ARCHITECT = r"""<!DOCTYPE html>
       document.getElementById("cog-syn-out").innerHTML = `<pre style="white-space:pre-wrap;">${d.context}</pre>`;
     }
 
+    async function runWriteFeature() {
+      if (!window._lastFeatureFiles) return;
+      const repo = document.getElementById("repo-select").value || ".";
+      const res = await fetch("/api/apply-feature", { method: "POST", body: JSON.stringify({ repo, files: window._lastFeatureFiles }) });
+      const d = await res.json();
+      const box = document.getElementById("cog-code-out");
+      box.value = d.ok ? "✅ Fichiers écrits sur disque :\n" + d.written.join("\n") : "❌ " + d.error;
+      refreshAll();
+    }
+
     async function runBuildFeature() {
+      window._lastFeatureFiles = null;
+      document.getElementById("btn-write-feature").disabled = true;
       const box = document.getElementById("cog-code-out");
       box.style.display = "block"; box.value = "⏳ Génération multi-fichiers (Module + Tests) et consolidation MES...";
       const repo = document.getElementById("repo-select").value || ".";
@@ -442,6 +455,8 @@ HTML_ARCHITECT = r"""<!DOCTYPE html>
       if (!d.ok || !d.is_valid) { box.value = "❌ " + (d.diagnostic || d.error); return; }
       const filesTxt = Object.entries(d.files || {}).map(([k, v]) => `=== ${k} ===\n${v}`).join("\n\n");
       const mUsed = document.getElementById("active-llm-model").value;
+      window._lastFeatureFiles = d.files;
+      document.getElementById("btn-write-feature").disabled = false;
       box.value = `✅ [${mUsed}] ${d.diagnostic} (Concept MES : ${d.memory.concept}, niveau ${d.memory.level})\n\n${filesTxt}`;
     }
 
@@ -599,7 +614,10 @@ class _AppHandler(BaseHTTPRequestHandler):
         body = json.loads(self.rfile.read(length).decode("utf-8"))
         default_v1 = "http://" + "127.0.0.1" + ":" + "8080" + "/v1"
         try:
-            if self.path == "/api/build-feature":
+            if self.path == "/api/apply-feature":
+                paths = apply_feature_files(body.get("repo", "."), body.get("files", {}))
+                out = json.dumps({"ok": True, "written": paths}, ensure_ascii=False).encode("utf-8")
+            elif self.path == "/api/build-feature":
                 repo = body.get("repo", ".")
                 tfile = body.get("target_file", "new_feature.py")
                 spec = body.get("spec", "")
