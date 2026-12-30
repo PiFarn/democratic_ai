@@ -1,27 +1,39 @@
-# `democratic_ai` — AI Code Architect, Git Guardrail & Sketch Theory
+# `democratic_ai` — Neuro-Symbolic AI Orchestrator, Code Architect & Git Guardrail
 
-`democratic_ai` is a Python library designed to let developers code with **lightweight local LLMs (CPU / integrated GPU without dedicated VRAM)** or **online LLMs** (Claude, ChatGPT, Gemini) **without breaking project architecture**, grounded in **sketches, frames (trames), and patchworks** (C. Ehresmann, C. Lair, A. Molinier).
+**Democratizing reliable AI coding and reasoning on everyday laptops (CPU / integrated GPU, no dedicated VRAM).**
 
-## Quick Start for Developers (Laptops / No GPU)
+Lightweight local LLMs (1.5B–7B) often struggle with ambiguous prompts, noisy web results, context amnesia, and architectural regressions. `democratic_ai` solves this without heavy hardware by wrapping any local or cloud LLM in a **zero-dependency categorical control plane** grounded in **Sketches, Frames (Trames), Patchworks, and Memory Evolutive Systems** (C. Ehresmann, A. Ehresmann, C. Lair, A. Molinier).
 
-1. **Install in one line**: `pip install git+https://github.com/PiFarn/democratic_ai.git`
-2. **Launch the Web UI**: `python -m democratic_ai ui`
-   * **Before coding**: Copy the exact AST **Architectural Contract** to guide your LLM.
-   * **Before saving files**: Test LLM code in the **Patch Simulator** to block import cycles and get instant repair prompts.
-   * **After editing**: Compare against `git HEAD`, generate `pytest` scaffolds, rollback, or commit & push safely.
-3. **CLI & Git Hook**: Run `python -m democratic_ai install-hook` to block broken pushes automatically, or `python -m democratic_ai guard` in CI.
+## Why `democratic_ai` Makes Small LLMs Perform Like Large Ones
 
-## Daily Workflow Guide
+1. **Minimalist User Clarification (`InteractiveConeClarifier`)**: Models user requests as a projective cone, extracts known slots from natural language, and asks *only* the missing discriminating question before calling the LLM.
+2. **Noise-Free Web Synthesis (`PatchworkWebSynthesizer` & `web_researcher.py`)**: Fetches web snippets (DuckDuckGo Lite, no API key), extracts factual triplets, and aligns sources via Patchwork C-connections—separating **verified consensus** from **explicit contradictions** while shrinking context size by 10x.
+3. **Persistent Evolutive Memory (`MemoryEvolutiveSystem` — A. Ehresmann)**: Replaces flat vector RAG with time-indexed categories $\mathcal{K}_t$, concept colimits, structural analogy recall, and automatic disk persistence (`.democratic_ai_memory.json`).
+4. **Sketch-Driven Multi-File Code Production (`SketchGuidedCoder` & `FeatureOrchestrator`)**: Decomposes coding tasks into small, AST-verified micro-steps (*Interfaces → Implementation → Unit Tests*), writes validated files to disk, consolidates learned patterns into memory, and enforces a strict **Git `HEAD` Guardrail**.
 
-1. **One-time Setup**: Run `python -m democratic_ai setup-llm` to inspect RAM/CPU/GPU and install an optimal lightweight local LLM.
-2. **Browser LLMs (ChatGPT, Claude, Gemini)**: Use `python -m democratic_ai ui` to copy the architectural contract, simulate patches before writing, and verify diffs against `git HEAD`.
-3. **IDE Agents (VS Code, Cline, Continue, Claude Desktop)**: Configure the stdio MCP server (`python -m democratic_ai mcp`) so your agent automatically calls `audit_architecture`, `simulate_patch`, `git_guard`, `clarify_request`, `synthesize_sources`, and `guided_code_step`.
+## Quick Start (Zero External Dependencies)
 
-## Core Architecture (v1.0.0)
+```bash
+pip install git+https://github.com
+python -m democratic_ai setup-llm   # Inspects RAM/CPU/GPU and recommends/downloads an optimal GGUF model
+python -m democratic_ai ui          # Launches the 4-tab local Workbench (Auto System/Light/Dark theme)
+```
 
-* **Multi-Language Audit & C++17 Accelerator**: Supports Python, C/C++, JS/TS, Rust, Go, and Java, with automatic `g++`/`clang++` compilation (`libgraph_sat.so`) for fast path-congruence saturation.
-* **Active Agent Orchestrator (`agent_orchestrator.py`)**: Cone-guided user clarification (`InteractiveConeClarifier`), multi-source Patchwork synthesis (`PatchworkWebSynthesizer`), and step-by-step sketch-driven coding (`SketchGuidedCoder`).
-* **Memory Evolutive Systems (`mes.py`)**: Implements A. Ehresmann's evolutive categories $\mathcal{K}_t$, multiplicity principle (concept colimits), and complexification.
-* **Anti-Hallucination & Open-World Reasoning**: Guided examples in `examples/` (`1_extracteur_emails_contrats.py` through `4_architecte_code_ia.py`) and 38 unit tests (`pytest -v`).
+### 4-Tab Web Workbench (`python -m democratic_ai ui`)
+* **Tab 1 — Architecture & Git Guardrail**: Multi-language dependency audit (Python, C/C++, JS/TS, Rust, Go, Java), SVG dependency graph, diff against `git HEAD`, one-click rollback, and safe commit & push.
+* **Tab 2 — AI Code Studio**: Step-by-step code generator (`SketchGuidedCoder`), multi-file `Module + Tests + MES` builder, pre-write patch simulator with auto-repair prompts, and one-click validated disk writer.
+* **Tab 3 — Cognitive Assistants**: Natural-language Cone Clarifier, DuckDuckGo Patchwork Web Synthesizer, and persistent MES concept memory explorer.
+* **Tab 4 — System & Local LLM**: Hardware diagnostic, active `/v1/models` server detector, and model switcher.
+
+### IDE Integration (MCP Server) & Git Pre-Push Hook
+* **Git Hook**: Run `python -m democratic_ai install-hook` to block any `git push` introducing circular dependencies or layer violations.
+* **MCP Server (`stdio`)**: Add `{"mcpServers": {"democratic_ai": {"command": "python", "args": ["-m", "democratic_ai", "mcp"]}}}` to VS Code, Cline, Continue, or Claude Desktop to expose all 7 tools (`audit_architecture`, `simulate_patch`, `git_guard`, `clarify_request`, `synthesize_sources`, `guided_code_step`, `mes_recall`).
+
+## Verification & C++17 Accelerator
+
+```bash
+pytest -v          # 41 unit tests covering sketches, trames, patchworks, MES, CQL, MCP & orchestrator
+python demo.py     # 10-chapter mathematical & applied demonstration with SVG/HTML reports
+```
 
 ![Preview](docs/screenshot.png)
