@@ -90,6 +90,7 @@ HTML_ARCHITECT = r"""<!DOCTYPE html>
       <p>Architecte Multi-Langage • Garde-fou Git • Orchestrateur Cognitif</p>
     </div>
     <div class="top-controls">
+      <span id="header-model-badge" style="background:rgba(255,255,255,0.2);padding:5px 10px;border-radius:8px;font-size:12px;font-weight:600;">LLM : auto</span>
       <select id="theme-select" class="theme-sel" onchange="setTheme(this.value)" title="Thème d'affichage">
         <option value="auto">Thème : Système</option>
         <option value="light">Thème : Clair</option>
@@ -259,7 +260,7 @@ HTML_ARCHITECT = r"""<!DOCTYPE html>
       <div id="hw-info" style="font-size:13px; margin-top:12px;">Analyse en cours...</div>
       <div style="margin-top:10px; display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
         <label style="font-size:12px; font-weight:700;">Modèle actif pour l'UI :</label>
-        <select id="active-llm-model" style="max-width:340px;"><option value="qwen2.5-coder-1.5b-instruct">qwen2.5-coder-1.5b-instruct</option></select>
+        <select id="active-llm-model" onchange="document.getElementById('header-model-badge').innerText = 'LLM : ' + this.value" style="max-width:340px;"><option value="qwen2.5-coder-1.5b-instruct">qwen2.5-coder-1.5b-instruct</option></select>
       </div>
       <div id="hw-install-box" style="display:none; margin-top:12px;" class="step">
         <span class="step-title">Commandes d'installation adaptées à votre PC :</span>
@@ -440,7 +441,8 @@ HTML_ARCHITECT = r"""<!DOCTYPE html>
       const d = await res.json();
       if (!d.ok || !d.is_valid) { box.value = "❌ " + (d.diagnostic || d.error); return; }
       const filesTxt = Object.entries(d.files || {}).map(([k, v]) => `=== ${k} ===\n${v}`).join("\n\n");
-      box.value = `✅ ${d.diagnostic} (Concept MES : ${d.memory.concept}, niveau ${d.memory.level})\n\n${filesTxt}`;
+      const mUsed = document.getElementById("active-llm-model").value;
+      box.value = `✅ [${mUsed}] ${d.diagnostic} (Concept MES : ${d.memory.concept}, niveau ${d.memory.level})\n\n${filesTxt}`;
     }
 
     async function runGuidedStep(useLlm, fullPipeline) {
@@ -467,7 +469,7 @@ HTML_ARCHITECT = r"""<!DOCTYPE html>
       document.getElementById("hw-info").innerHTML = `${badge} <strong>${data.ram_gb} Go RAM</strong> | <strong>${data.cpu_cores} cœurs</strong> | <strong>${data.gpu_backend}</strong>${loaded}<br><strong>Recommandation :</strong> ${data.recommended_model_name}${ggufs}`;
       if (data.loaded_models && data.loaded_models.length) {
         const sel = document.getElementById("active-llm-model");
-        sel.innerHTML = data.loaded_models.map(m => `<option value="${m}">${m}</option>`).join("");
+        sel.innerHTML = data.loaded_models.map(m => `<option value="${m}">${m}</option>`).join(""); document.getElementById("header-model-badge").innerText = "LLM : " + sel.value;
       }
       document.getElementById("hw-install-box").style.display = "block";
       document.getElementById("hw-cmds").value = (data.install_commands || []).join("\n");
