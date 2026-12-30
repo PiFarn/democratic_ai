@@ -144,7 +144,7 @@ def download_recommended_gguf(target_dir: str = "models") -> str:
     if dest.exists():
         return str(dest)
 
-    url = f"https://huggingface.co{prof.recommended_hf_repo}/resolve/main/{prof.recommended_hf_file}"
+    url = f"https://huggingface.co/{prof.recommended_hf_repo}/resolve/main/{prof.recommended_hf_file}"
     print(f"Téléchargement de {prof.recommended_hf_file} depuis Hugging Face...")
     urllib.request.urlretrieve(url, dest)
     return str(dest)
