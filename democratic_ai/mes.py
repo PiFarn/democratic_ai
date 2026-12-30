@@ -168,7 +168,7 @@ def load_mes_from_file(filepath: str | Path) -> MemoryEvolutiveSystem:
     """Recharge un MES depuis un fichier JSON persistant."""
     mes = MemoryEvolutiveSystem()
     p = Path(filepath)
-    if not p.exists():
+    if not p.exists() or p.stat().st_size == 0:
         return mes
     raw = json.loads(p.read_text(encoding="utf-8"))
     for cname, cdata in raw.get("concepts", {}).items():

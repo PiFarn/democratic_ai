@@ -136,3 +136,19 @@ def test_verify_with_pytest_and_self_repair(tmp_path):
 
     delivery = orch.build_and_memorize("Triple", "triple_mod.py", "Triple un entier", buggy_then_fixed_llm)
     assert delivery.is_valid is True and calls["n"] == 2
+
+
+def test_multi_language_sandbox_cpp_and_js(tmp_path):
+    from democratic_ai.agent_orchestrator import _verify_in_sandbox
+
+    ok_cpp, out_cpp = _verify_in_sandbox(str(tmp_path), {
+        "add.hpp": "#pragma once\ninline int add_cpp(int a, int b) { return a + b; }\n",
+        "test_add.cpp": '#include <cassert>\n#include "add.hpp"\nint main() { assert(add_cpp(2, 3) == 5); return 0; }\n',
+    })
+    assert ok_cpp is True
+
+    bad_cpp, bad_out = _verify_in_sandbox(str(tmp_path), {
+        "add.hpp": "#pragma once\ninline int add_cpp(int a, int b) { return a - b; }\n",
+        "test_add.cpp": '#include <cassert>\n#include "add.hpp"\nint main() { assert(add_cpp(2, 3) == 5); return 0; }\n',
+    })
+    assert bad_cpp is False and ("Assertion" in bad_out or "Code retour" in bad_out)

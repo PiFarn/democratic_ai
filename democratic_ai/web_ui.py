@@ -481,7 +481,7 @@ HTML_ARCHITECT = r"""<!DOCTYPE html>
       const badge = data.active_server_url ? `<span class="badge" style="background:var(--ok-bg);color:var(--ok-fg);">Serveur actif : ${data.active_server_url}</span>` : `<span class="badge" style="background:var(--err-bg);color:var(--err-fg);">Aucun serveur actif</span>`;
       const loaded = (data.loaded_models && data.loaded_models.length) ? `<br><strong>Modèles exposés par le serveur :</strong> <span style="color:var(--ok-fg); font-weight:700;">${data.loaded_models.join(", ")}</span>` : "";
       const ggufs = (data.local_gguf_files && data.local_gguf_files.length) ? `<br><strong>Fichiers .gguf sur disque :</strong> ${data.local_gguf_files.join(", ")}` : "";
-      document.getElementById("hw-info").innerHTML = `${badge} <strong>${data.ram_gb} Go RAM</strong> | <strong>${data.cpu_cores} cœurs</strong> | <strong>${data.gpu_backend}</strong>${loaded}<br><strong>Recommandation :</strong> ${data.recommended_model_name}${ggufs}`;
+      document.getElementById("hw-info").innerHTML = `${badge} <strong>${data.ram_gb} Go RAM</strong> | <strong>${data.cpu_cores} threads (${data.recommended_threads || 4} P-cores optimaux)</strong> | <strong>${data.gpu_backend}</strong>${loaded}<br><strong>Recommandation :</strong> ${data.recommended_model_name}${ggufs}`;
       if (data.loaded_models && data.loaded_models.length) {
         const sel = document.getElementById("active-llm-model");
         sel.innerHTML = data.loaded_models.map(m => `<option value="${m}">${m}</option>`).join(""); document.getElementById("header-model-badge").innerText = "LLM : " + sel.value;

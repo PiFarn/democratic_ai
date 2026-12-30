@@ -9,7 +9,7 @@ Lightweight local LLMs (1.5B–7B) often struggle with ambiguous prompts, noisy 
 1. **Minimalist User Clarification (`InteractiveConeClarifier`)**: Models user requests as a projective cone, extracts known slots from natural language, and asks *only* the missing discriminating question before calling the LLM.
 2. **Local Docs & Noise-Free Web Synthesis (`PatchworkWebSynthesizer` & `web_researcher.py`)**: Indexes local `.md`/`.rst`/`.py` docs first (plus optional `SEARXNG_URL` or DuckDuckGo Lite), extracts factual triplets, and aligns sources via Patchwork C-connections—separating **verified consensus** from **explicit contradictions** while shrinking context size by 10x.
 3. **Persistent Evolutive Memory (`MemoryEvolutiveSystem` — A. Ehresmann)**: Replaces flat vector RAG with time-indexed categories $\mathcal{K}_t$, concept colimits, structural analogy recall, and automatic disk persistence (`.democratic_ai_memory.json`).
-4. **Constrained Decoding & Sandbox-Tested Code (`RelationalSchema.to_gbnf()`, `SketchGuidedCoder` & `FeatureOrchestrator`)**: Compiles categorical schemas into formal GBNF grammars for `llama.cpp`, injects full typed AST signatures + docstrings, runs generated modules and `pytest` suites in an isolated sandbox before MES consolidation, and enforces a strict **Git `HEAD` Guardrail**.
+4. **Constrained Decoding & Sandbox-Tested Code (`RelationalSchema.to_gbnf()`, `SketchGuidedCoder` & `FeatureOrchestrator`)**: Compiles categorical schemas into formal GBNF grammars for `llama.cpp`, injects full typed AST signatures + docstrings, runs generated code and test suites in an isolated multi-language sandbox (`pytest`, `g++`, `cargo test`, `go test`, `node --test`) before MES consolidation, and enforces a strict **Git `HEAD` Guardrail**.
 
 ## Quick Start (Zero External Dependencies)
 
@@ -33,7 +33,7 @@ python -m democratic_ai ui          # Launches the 4-tab local Workbench (Auto S
 ## Verification & C++17 Accelerator
 
 ```bash
-pytest -v          # 41 unit tests covering sketches, trames, patchworks, MES, CQL, MCP & orchestrator
+pytest -v          # Unit tests covering sketches, trames, patchworks, MES, CQL, MCP & orchestrator
 python demo.py     # 10-chapter mathematical & applied demonstration with SVG/HTML reports
 ```
 

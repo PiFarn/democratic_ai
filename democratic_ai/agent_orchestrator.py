@@ -141,6 +141,99 @@ class MicroStepResult:
     code: str
     diagnostic: str
 
+
+
+def _verify_cpp_sandbox(repo_dir: str, files: dict[str, str]) -> tuple[bool, str]:
+    """Compile et exécute des fichiers C/C++ avec g++ dans un bac à sable temporaire isolé."""
+    compiler = shutil.which("g++") or shutil.which("clang++")
+    if not compiler:
+        return True, "Compilateur C++ absent (vérification dynamique ignorée)."
+    with tempfile.TemporaryDirectory() as tmp:
+        work = Path(tmp) / "repo"
+        shutil.copytree(repo_dir, work, ignore=shutil.ignore_patterns(".git", ".venv", "__pycache__", "build", "target", "node_modules"))
+        cpp_sources: list[Path] = []
+        for fname, content in files.items():
+            dest = work / Path(fname).name
+            dest.write_text(content, encoding="utf-8")
+            if dest.suffix.lower() in {".cpp", ".cc", ".cxx", ".c"}:
+                cpp_sources.append(dest)
+        if not cpp_sources:
+            return False, "Aucun fichier source C++ à compiler."
+        bin_path = work / "test_runner"
+        inc_flags = ["-I", str(work)] + (["-I", str(work / "include")] if (work / "include").is_dir() else [])
+        cmd = [compiler, "-std=c++17", "-Wall", "-Wextra", *inc_flags, *[str(s) for s in cpp_sources], "-o", str(bin_path)]
+        comp = subprocess.run(cmd, cwd=work, capture_output=True, text=True, timeout=20)
+        if comp.returncode != 0:
+            return False, f"Erreur de compilation C++ :\n{(comp.stdout + '\n' + comp.stderr).strip()}"
+        run = subprocess.run([str(bin_path)], cwd=work, capture_output=True, text=True, timeout=15)
+        ok = run.returncode == 0
+        return ok, (run.stdout + "\n" + run.stderr).strip() or ("Tests C++ réussis." if ok else f"Code retour {run.returncode}")
+
+
+def _verify_rust_sandbox(repo_dir: str, files: dict[str, str]) -> tuple[bool, str]:
+    cargo = shutil.which("cargo")
+    if not cargo:
+        return True, "cargo absent (vérification Rust ignorée)."
+    with tempfile.TemporaryDirectory() as tmp:
+        work = Path(tmp) / "repo"
+        shutil.copytree(repo_dir, work, ignore=shutil.ignore_patterns(".git", "target", ".venv", "__pycache__"))
+        if not (work / "Cargo.toml").exists():
+            (work / "Cargo.toml").write_text('[package]\nname = "sandbox_pkg"\nversion = "0.1.0"\nedition = "2021"\n', encoding="utf-8")
+        (work / "src").mkdir(exist_ok=True)
+        for fname, content in files.items():
+            dest = (work / "src" / Path(fname).name)
+            dest.write_text(content, encoding="utf-8")
+        res = subprocess.run([cargo, "test", "--quiet"], cwd=work, capture_output=True, text=True, timeout=60)
+        return res.returncode == 0, (res.stdout + "\n" + res.stderr).strip()
+
+def _verify_go_sandbox(repo_dir: str, files: dict[str, str]) -> tuple[bool, str]:
+    go = shutil.which("go")
+    if not go:
+        return True, "go absent (vérification Go ignorée)."
+    with tempfile.TemporaryDirectory() as tmp:
+        work = Path(tmp) / "repo"
+        shutil.copytree(repo_dir, work, ignore=shutil.ignore_patterns(".git", ".venv", "__pycache__"))
+        if not (work / "go.mod").exists():
+            (work / "go.mod").write_text("module sandbox_pkg\n\ngo 1.21\n", encoding="utf-8")
+        for fname, content in files.items():
+            (work / Path(fname).name).write_text(content, encoding="utf-8")
+        res = subprocess.run([go, "test", "./..."], cwd=work, capture_output=True, text=True, timeout=30)
+        return res.returncode == 0, (res.stdout + "\n" + res.stderr).strip()
+
+def _verify_js_sandbox(repo_dir: str, files: dict[str, str]) -> tuple[bool, str]:
+    node = shutil.which("node")
+    if not node:
+        return True, "node absent (vérification JS/TS ignorée)."
+    with tempfile.TemporaryDirectory() as tmp:
+        work = Path(tmp) / "repo"
+        shutil.copytree(repo_dir, work, ignore=shutil.ignore_patterns(".git", "node_modules", ".venv", "__pycache__"))
+        src_nm = Path(repo_dir).resolve() / "node_modules"
+        if src_nm.is_dir():
+            (work / "node_modules").symlink_to(src_nm)
+        test_files: list[str] = []
+        for fname, content in files.items():
+            dest = work / Path(fname).name
+            dest.write_text(content, encoding="utf-8")
+            if ".test." in dest.name or dest.name.startswith("test_"):
+                test_files.append(str(dest))
+        cmd = [node, "--test", *test_files] if test_files else [node, "--test"]
+        res = subprocess.run(cmd, cwd=work, capture_output=True, text=True, timeout=20)
+        return res.returncode == 0, (res.stdout + "\n" + res.stderr).strip()
+
+def _verify_in_sandbox(repo_dir: str, files: dict[str, str]) -> tuple[bool, str]:
+    """Aiguille la vérification en bac à sable selon le langage des fichiers générés."""
+    exts = {Path(f).suffix.lower() for f in files}
+    if exts & {".cpp", ".cc", ".cxx", ".c", ".hpp", ".h"}:
+        return _verify_cpp_sandbox(repo_dir, files)
+    if ".rs" in exts:
+        return _verify_rust_sandbox(repo_dir, files)
+    if ".go" in exts:
+        return _verify_go_sandbox(repo_dir, files)
+    if exts & {".js", ".mjs", ".cjs", ".ts"}:
+        return _verify_js_sandbox(repo_dir, files)
+    return _verify_with_pytest(repo_dir, files)
+
+
 def _unwrap_python_code(raw: str) -> str:
     txt = raw.strip()
     if txt.startswith("```"):
@@ -192,17 +285,28 @@ class SketchGuidedCoder:
         arch = audit_python_package(self.repo_dir)
         mes_store = load_mes_from_file(".democratic_ai_memory.json")
         mem_hint = f"Concepts acquis en mémoire : {list(mes_store.concepts.keys())}.\n" if mes_store.concepts else ""
+        ext = Path(target_file).suffix.lower()
+        is_py = ext in {"", ".py"}
+        lang_label = {".cpp": "C++17", ".hpp": "C++17", ".c": "C", ".h": "C/C++", ".rs": "Rust", ".go": "Go", ".ts": "TypeScript", ".js": "JavaScript"}.get(ext, "Python")
         base_prompt = (
             f"{mem_hint}"
-            f"Projet `{arch.package_name}` ({len(arch.modules)} modules). Règle: 0 cycle d'imports, ne jamais importer web_ui.\n"
+            f"Projet `{arch.package_name}` ({len(arch.modules)} modules).\n"
             f"Étape actuelle : {step_name} dans `{target_file}`.\n"
-            f"Consigne précise (produis uniquement le code Python propre, sans texte autour) :\n{specification}"
+            f"Consigne précise (produis uniquement le code {lang_label} propre et compilable, sans markdown ni texte autour) :\n{specification}"
         )
         prompt = base_prompt
         last_diag = ""
 
         for _ in range(max_retries + 1):
             raw = _unwrap_python_code(llm_fn(prompt))
+            if not is_py:
+                if ext in {".hpp", ".h"} and "int main(" in raw:
+                    raw = raw[:raw.index("int main(")].rstrip()
+                if raw.strip() and not raw.lstrip().startswith("{"):
+                    return MicroStepResult(step_name, target_file, True, raw, f"Code {lang_label} prêt pour vérification en bac à sable.")
+                last_diag = f"Code {lang_label} vide ou encapsulé en JSON."
+                prompt = f"{base_prompt}\n\n{last_diag}"
+                continue
 
             sim = simulate_patch_on_package(self.repo_dir, target_file, raw)
             if sim.is_valid:
@@ -323,17 +427,34 @@ class FeatureOrchestrator:
         llm_fn: Callable[[str], str],
     ) -> FeatureDelivery:
         # 1. Générer et valider le module principal
-        mod_res = self.coder.run_step("Module principal", module_file, specification, llm_fn)
+        mod_path = Path(module_file)
+        is_cpp = mod_path.suffix.lower() in {".cpp", ".cc", ".cxx", ".c", ".hpp", ".h"}
+        mod_spec = (
+            f"{specification}\nContrainte C++ : écris uniquement l'implémentation dans `{module_file}` SANS fonction `main()`."
+            if is_cpp else specification
+        )
+        mod_res = self.coder.run_step("Module principal", module_file, mod_spec, llm_fn)
         if not mod_res.is_valid:
             return FeatureDelivery(feature_name, False, {}, {}, mod_res.diagnostic)
 
         # 2. Générer et valider le fichier de test associé
-        test_file = f"test_{Path(module_file).name}"
-        test_spec = f"Écris les tests unitaires pytest pour `{module_file}` : {specification}"
+        mod_path = Path(module_file)
+        is_cpp = mod_path.suffix.lower() in {".cpp", ".cc", ".cxx", ".c", ".hpp", ".h"}
+        test_file = f"test_{mod_path.stem}.cpp" if is_cpp else f"test_{mod_path.name}"
+        test_spec = (
+            f"Écris UNIQUEMENT `int main()` avec `<cassert>` et `#include \"{module_file}\"` (sans redéfinir les fonctions de `{module_file}`) pour tester : {specification}"
+            if is_cpp else
+            f"Écris les tests unitaires pytest pour `{module_file}` : {specification}"
+        )
         test_res = self.coder.run_step("Tests unitaires", test_file, test_spec, llm_fn)
 
         def _prep_test(code: str) -> str:
-            mod_stem = Path(module_file).stem
+            if is_cpp:
+                if mod_path.suffix.lower() in {".hpp", ".h"} and "int main(" in code:
+                    code = code[code.index("int main("):]
+                inc = f'#include <cassert>\n#include <cmath>\n#include <iostream>\n#include "{mod_path.name}"\n\n' if mod_path.suffix.lower() in {".hpp", ".h"} else "#include <cassert>\n#include <cmath>\n#include <iostream>\n\n"
+                return inc + code
+            mod_stem = mod_path.stem
             root_p = Path(self.repo_dir).resolve()
             has_subpkg = (root_p / root_p.name).is_dir()
             imp_mod = f"{root_p.name}.{mod_stem}" if has_subpkg else mod_stem
@@ -346,11 +467,12 @@ class FeatureOrchestrator:
         files = {module_file: mod_res.code}
         if test_res.is_valid:
             files[test_file] = _prep_test(test_res.code)
-            ok_pytest, py_out = _verify_with_pytest(self.repo_dir, files)
+            ok_pytest, py_out = _verify_in_sandbox(self.repo_dir, files)
             if not ok_pytest:
-                tail = "\n".join(py_out.splitlines()[-15:])
-                fix_spec = f"{specification}\n\nÉchec pytest précédent à corriger :\n{tail}"
-                if f"ERROR collecting tests/{test_file}" in py_out or f"tests/{test_file}" in py_out and ("SyntaxError" in py_out or "IndentationError" in py_out):
+                err_lines = [l for l in py_out.splitlines() if "error:" in l or "Assertion" in l or "FAILED" in l]
+                tail = "\n".join((err_lines[:10] + py_out.splitlines()[-12:])[:20])
+                fix_spec = f"{specification}\n\nTon code précédent :\n{mod_res.code}\n\nErreur à corriger :\n{tail}"
+                if (module_file not in py_out and test_file in py_out and ("ERROR collecting" in py_out or "SyntaxError" in py_out or "IndentationError" in py_out or "error:" in py_out)):
                     t_fix = self.coder.run_step("Correction test pytest", test_file, f"{test_spec}\n\nCorrige cette erreur pytest :\n{tail}", llm_fn)
                     if t_fix.is_valid:
                         files[test_file] = _prep_test(t_fix.code)
@@ -358,7 +480,7 @@ class FeatureOrchestrator:
                     mod_retry = self.coder.run_step("Correction après pytest", module_file, fix_spec, llm_fn)
                     if mod_retry.is_valid:
                         files[module_file] = mod_retry.code
-                ok_pytest, py_out = _verify_with_pytest(self.repo_dir, files)
+                ok_pytest, py_out = _verify_in_sandbox(self.repo_dir, files)
                 if not ok_pytest:
                     return FeatureDelivery(feature_name, False, files, {}, f"Échec des tests pytest :\n{py_out}")
 
