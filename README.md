@@ -14,7 +14,8 @@ Lightweight local LLMs (1.5B–7B) often struggle with ambiguous prompts, noisy 
 ## Quick Start (Zero External Dependencies)
 
 ```bash
-pip install git+https://github.com
+pip install git+https://github.com/PiFarn/democratic_ai.git
+
 python -m democratic_ai setup-llm   # Inspects RAM/CPU/GPU and recommends/downloads an optimal GGUF model
 python -m democratic_ai ui          # Launches the 4-tab local Workbench (Auto System/Light/Dark theme)
 ```
