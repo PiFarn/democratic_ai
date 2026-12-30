@@ -139,7 +139,10 @@ class SketchGuidedCoder:
         max_retries: int = 2,
     ) -> MicroStepResult:
         arch = audit_python_package(self.repo_dir)
+        mes_store = load_mes_from_file(".democratic_ai_memory.json")
+        mem_hint = f"Concepts acquis en mémoire : {list(mes_store.concepts.keys())}.\n" if mes_store.concepts else ""
         base_prompt = (
+            f"{mem_hint}"
             f"Projet `{arch.package_name}` ({len(arch.modules)} modules). Règle: 0 cycle d'imports, ne jamais importer web_ui.\n"
             f"Étape actuelle : {step_name} dans `{target_file}`.\n"
             f"Consigne précise (produis uniquement le code Python propre, sans texte autour) :\n{specification}"
@@ -149,6 +152,15 @@ class SketchGuidedCoder:
 
         for _ in range(max_retries + 1):
             raw = llm_fn(prompt).strip()
+            if raw.startswith("{"):
+                try:
+                    obj = json.loads(raw)
+                    if "code" in obj:
+                        raw = str(obj["code"]).strip()
+                    elif "tests" in obj and isinstance(obj["tests"], list):
+                        raw = "\n\n".join(t.get("code", "") for t in obj["tests"] if isinstance(t, dict)).strip()
+                except Exception:
+                    pass
             if raw.startswith("```"):
                 lines = [l for l in raw.splitlines() if not l.strip().startswith("```")]
                 raw = "\n".join(lines).strip()
