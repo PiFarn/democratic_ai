@@ -104,14 +104,14 @@ HTML_ARCHITECT = r"""<!DOCTYPE html>
   <div class="card" style="padding:14px 18px;">
     <div class="grid2">
       <div>
-        <label style="font-size:12px; font-weight:700;">Dépôt Git / Projet actif :</label>
+        <label style="font-size:12px; font-weight:700;">Projet actif sur disque (Git & Écriture) :</label>
         <div style="display:flex; gap:8px; margin-top:4px;">
           <select id="repo-select" onchange="refreshAll()"></select>
           <button class="btn" onclick="refreshAll()">Actualiser</button>
         </div>
       </div>
       <div>
-        <label style="font-size:12px; font-weight:700;">Ou parcourir un dossier externe :</label>
+        <label style="font-size:12px; font-weight:700;">Ou importer un dossier hors espace (audit seul) :</label>
         <input type="file" id="dir-picker" style="margin-top:4px;" webkitdirectory directory multiple onchange="handleFolderUpload(this)">
       </div>
     </div>
@@ -178,7 +178,7 @@ HTML_ARCHITECT = r"""<!DOCTYPE html>
     <div class="card">
       <h3 style="margin-top:0; font-size:16px;">1. Producteur de Code Pas-à-Pas (SketchGuidedCoder)</h3>
       <div class="grid2" style="margin-bottom:8px;">
-        <input type="text" id="cog-code-file" value="core.py" placeholder="Fichier cible (ex: core.py)">
+        <input type="text" id="cog-code-file" value="" oninput="this.dataset.edited='1'" placeholder="Fichier cible (ex: core.py, tet_volume.hpp, lib.rs, math.go, utils.js)">
         <input type="text" id="cog-code-spec" value="Ajouter une fonction pure count_objects(graph) -> int" placeholder="Décrivez la fonctionnalité">
       </div>
       <div style="display:flex; gap:8px; flex-wrap:wrap;">
@@ -299,15 +299,29 @@ HTML_ARCHITECT = r"""<!DOCTYPE html>
       if (!archData.ok) { banner.className = "err"; banner.innerText = "❌ " + archData.error; return; }
       banner.className = archData.is_valid ? "ok" : "err";
       banner.innerHTML = archData.is_valid
-        ? `✅ Architecture saine (<strong>${archData.package_name}</strong>) : <strong>${archData.modules.length} modules</strong>, <strong>${archData.imports.length} dépendances</strong>, 0 cycle.`
+        ? `📁 Dossier actif : <strong>${archData.package_name}</strong> — ✅ Architecture saine : <strong>${archData.modules.length} modules</strong>, <strong>${archData.imports.length} dépendances</strong>, 0 cycle.`
         : `❌ Rupture dans <strong>${archData.package_name}</strong> : ${[...archData.layer_violations, ...archData.cycles.map(c => "Cycle: " + c.join(" -> "))].join(" | ")}`;
 
       document.getElementById("llm-contract").value = archData.llm_prompt || "";
       document.getElementById("test-scaffold").value = archData.test_scaffold || "";
-      if (archData.modules && archData.modules.length) {
+      const rawMods = archData.modules || [];
+      const defaultFile = archData.default_file || "new_module.py";
+      const isCppProj = /\.(cpp|hpp|c|h)$/i.test(defaultFile);
+      const cogInp = document.getElementById("cog-code-file");
+      if (cogInp && !cogInp.dataset.edited) {
+        cogInp.value = defaultFile;
+        const specInp = document.getElementById("cog-code-spec");
+        if (specInp && !specInp.dataset.edited) {
+          specInp.value = isCppProj
+            ? "Ajouter une fonction pure C++17 dans un header (#pragma once)"
+            : "Ajouter une fonction pure count_objects(graph) -> int";
+        }
+      }
+      const simFiles = (archData.file_list && archData.file_list.length) ? archData.file_list : rawMods.map(m => /\.[a-z0-9]+$/i.test(m) ? m : `${m}.py`);
+      if (simFiles.length) {
         const simSel = document.getElementById("sim-file");
         const cur = simSel.value;
-        simSel.innerHTML = archData.modules.map(m => `<option value="${m}.py">${m}.py</option>`).join("");
+        simSel.innerHTML = simFiles.map(fn => `<option value="${fn}">${fn}</option>`).join("");
         if (Array.from(simSel.options).some(o => o.value === cur)) simSel.value = cur;
       }
 
@@ -343,6 +357,8 @@ HTML_ARCHITECT = r"""<!DOCTYPE html>
     }
 
     async function refreshAll() {
+      const cInp = document.getElementById("cog-code-file"); if (cInp) delete cInp.dataset.edited;
+      const sInp = document.getElementById("cog-code-spec"); if (sInp) delete sInp.dataset.edited;
       const repo = document.getElementById("repo-select").value || ".";
       const [archRes, gitRes] = await Promise.all([
         fetch("/api/code-audit", { method: "POST", body: JSON.stringify({ pkg: repo }) }),
@@ -352,6 +368,8 @@ HTML_ARCHITECT = r"""<!DOCTYPE html>
     }
 
     async function handleFolderUpload(input) {
+      const cInp = document.getElementById("cog-code-file"); if (cInp) delete cInp.dataset.edited;
+      const sInp = document.getElementById("cog-code-spec"); if (sInp) delete sInp.dataset.edited;
       const files = Array.from(input.files || []).filter(f => /\.(py|c|h|cpp|cc|hpp|js|jsx|ts|tsx|rs|go|java)$/i.test(f.name) && !f.webkitRelativePath.includes(".venv"));
       if (!files.length) return;
       const pkgName = files[0].webkitRelativePath.split("/")[0] || "projet";
@@ -677,11 +695,28 @@ class _AppHandler(BaseHTTPRequestHandler):
                             candidates.append(str(sub))
                 out = json.dumps({"ok": True, "dirs": candidates}, ensure_ascii=False).encode("utf-8")
             elif self.path == "/api/code-audit":
-                rep = audit_python_package(body.get("pkg", "."), forbidden_deps=[("core", "web_ui"), ("core", "llm_agent"), ("logic", "web_ui")])
-                out = json.dumps({"ok": True, "package_name": rep.package_name, "is_valid": rep.is_valid, "modules": rep.modules, "imports": rep.imports, "cycles": rep.cycles, "layer_violations": rep.layer_violations, "dot": rep.to_dot(), "llm_prompt": rep.to_llm_context_prompt(), "test_scaffold": rep.generate_test_scaffold()}, ensure_ascii=False).encode("utf-8")
+                pkg_dir = Path(body.get("pkg", "."))
+                ignore_d = {"build", ".git", ".venv", "__pycache__", "target", "node_modules", "thirdp"}
+                all_src = [f for f in pkg_dir.rglob("*") if f.is_file() and not (set(f.parts) & ignore_d)] if pkg_dir.is_dir() else []
+                py_files = [f for f in all_src if f.suffix.lower() == ".py"]
+                other_files = [f for f in all_src if f.suffix.lower() in {".c", ".h", ".cpp", ".cc", ".hpp", ".rs", ".go", ".ts", ".js"}]
+                if pkg_dir.is_dir() and len(other_files) > len(py_files):
+                    src_map = {str(f.relative_to(pkg_dir)): f.read_text(encoding="utf-8", errors="ignore") for f in pkg_dir.rglob("*") if f.is_file() and f.suffix.lower() in {".c", ".h", ".cpp", ".cc", ".hpp", ".rs", ".go", ".ts", ".js"} and not (set(f.parts) & {"build", ".git", "target", "node_modules"})}
+                    rep = audit_uploaded_sources(pkg_dir.resolve().name, src_map)
+                else:
+                    rep = audit_python_package(str(pkg_dir), forbidden_deps=[("core", "web_ui"), ("core", "llm_agent"), ("logic", "web_ui")])
+                real_files = sorted(str(f.relative_to(pkg_dir)) for f in (other_files if len(other_files) > len(py_files) else py_files))
+                exts = [Path(rf).suffix.lower() for rf in real_files]
+                n_py, n_cpp, n_rs, n_go = exts.count(".py"), sum(e in {".cpp", ".cc", ".hpp", ".c", ".h"} for e in exts), exts.count(".rs"), exts.count(".go")
+                def_f = "new_module.hpp" if n_cpp > n_py else ("lib.rs" if n_rs > n_py else ("helper.go" if n_go > n_py else "new_module.py"))
+                out = json.dumps({"ok": True, "file_list": real_files, "default_file": def_f, "package_name": rep.package_name, "is_valid": rep.is_valid, "modules": rep.modules, "imports": rep.imports, "cycles": rep.cycles, "layer_violations": rep.layer_violations, "dot": rep.to_dot(), "llm_prompt": rep.to_llm_context_prompt(), "test_scaffold": rep.generate_test_scaffold()}, ensure_ascii=False).encode("utf-8")
             elif self.path == "/api/code-audit-upload":
-                rep = audit_uploaded_sources(body.get("pkg_name", "projet"), body.get("files", {}))
-                out = json.dumps({"ok": True, "package_name": rep.package_name, "is_valid": rep.is_valid, "modules": rep.modules, "imports": rep.imports, "cycles": rep.cycles, "layer_violations": rep.layer_violations, "dot": rep.to_dot(), "llm_prompt": rep.to_llm_context_prompt(), "test_scaffold": rep.generate_test_scaffold()}, ensure_ascii=False).encode("utf-8")
+                fmap = body.get("files", {})
+                rep = audit_uploaded_sources(body.get("pkg_name", "projet"), fmap)
+                real_files = sorted(fmap.keys())
+                exts = [Path(rf).suffix.lower() for rf in real_files]
+                def_f = "new_module.hpp" if any(e in {".cpp", ".cc", ".hpp", ".c", ".h"} for e in exts) else ("lib.rs" if ".rs" in exts else ("helper.go" if ".go" in exts else "new_module.py"))
+                out = json.dumps({"ok": True, "file_list": real_files, "default_file": def_f, "package_name": rep.package_name, "is_valid": rep.is_valid, "modules": rep.modules, "imports": rep.imports, "cycles": rep.cycles, "layer_violations": rep.layer_violations, "dot": rep.to_dot(), "llm_prompt": rep.to_llm_context_prompt(), "test_scaffold": rep.generate_test_scaffold()}, ensure_ascii=False).encode("utf-8")
             elif self.path == "/api/simulate-patch":
                 fname, pcode = body.get("filename", "module.py"), body.get("code", "")
                 rep = simulate_patch_on_package(body.get("repo", "."), fname, pcode, forbidden_deps=[("core", "web_ui"), ("core", "llm_agent"), ("logic", "web_ui")])
