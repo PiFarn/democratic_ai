@@ -622,7 +622,7 @@ class _AppHandler(BaseHTTPRequestHandler):
                 tfile = body.get("target_file", "new_feature.py")
                 spec = body.get("spec", "")
                 fname = Path(tfile).stem
-                llm_fn = make_openai_compat_backend(base_url=body.get("url", default_v1), model=body.get("model", "qwen2.5-coder-1.5b-instruct"), json_mode=False)
+                llm_fn = make_openai_compat_backend(base_url=body.get("url", default_v1), model=body.get("model"), json_mode=False)
                 delivery = FeatureOrchestrator(repo).build_and_memorize(fname, tfile, spec, llm_fn)
                 out = json.dumps({"ok": True, "is_valid": delivery.is_valid, "files": delivery.files_generated, "memory": delivery.memory_record, "diagnostic": delivery.diagnostic}, ensure_ascii=False).encode("utf-8")
             elif self.path == "/api/apply-patch":
@@ -635,13 +635,13 @@ class _AppHandler(BaseHTTPRequestHandler):
                 projs = body.get("projections") or {"langage": "Quel langage cible ?", "module": "Dans quel fichier ?", "objectif": "Quel est l'objectif précis ?"}
                 clar = InteractiveConeClarifier(projs)
                 if body.get("user_text", "").strip():
-                    llm_fn = make_openai_compat_backend(base_url=body.get("url", default_v1), model=body.get("model", "qwen2.5-coder-1.5b-instruct"), json_mode=True)
+                    llm_fn = make_openai_compat_backend(base_url=body.get("url", default_v1), model=body.get("model"), json_mode=True)
                     step = extract_cone_slots_from_text(clar, body["user_text"], llm_fn, body.get("known", {}))
                 else:
                     step = clar.evaluate(body.get("known", {}))
                 out = json.dumps({"ok": True, "is_complete": step.is_complete, "known": step.known_slots, "missing": list(step.missing_slots), "next_question": step.next_question, "compiled_brief": step.compiled_brief}, ensure_ascii=False).encode("utf-8")
             elif self.path == "/api/web-search":
-                llm_fn = make_openai_compat_backend(base_url=body.get("url", default_v1), model=body.get("model", "qwen2.5-coder-1.5b-instruct"), json_mode=False)
+                llm_fn = make_openai_compat_backend(base_url=body.get("url", default_v1), model=body.get("model"), json_mode=False)
                 rep = search_and_synthesize_web(body.get("query", ""), llm_fn)
                 out = json.dumps({"ok": True, "context": rep.compact_llm_context, "conflicts": len(rep.conflicts)}, ensure_ascii=False).encode("utf-8")
             elif self.path == "/api/synthesize":
@@ -657,7 +657,7 @@ class _AppHandler(BaseHTTPRequestHandler):
                     prompt = f"{arch.to_llm_context_prompt()}\n\nÉtape : {body.get('step_name', 'Implémentation')} -> `{tfile}`\nConsigne : {spec}"
                     out = json.dumps({"ok": True, "mode": "prompt", "prompt": prompt}, ensure_ascii=False).encode("utf-8")
                 else:
-                    llm_fn = make_openai_compat_backend(base_url=body.get("url", default_v1), model=body.get("model", "qwen2.5-coder-1.5b-instruct"), json_mode=False)
+                    llm_fn = make_openai_compat_backend(base_url=body.get("url", default_v1), model=body.get("model"), json_mode=False)
                     if body.get("full_pipeline", False):
                         steps = SketchGuidedCoder(repo).run_full_pipeline(tfile, spec, llm_fn)
                         out = json.dumps({"ok": True, "mode": "pipeline", "steps": [asdict(s) for s in steps]}, ensure_ascii=False).encode("utf-8")

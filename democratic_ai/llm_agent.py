@@ -1,4 +1,5 @@
 from __future__ import annotations
+import inspect
 import json
 import os
 import re
@@ -10,6 +11,13 @@ from .cql import RelationalSchema, migrate_sigma
 from .families import ExtendedSketch
 from .guardrail import CategoricalGuardrail, ValidationReport
 from .logic import semantize_sketch
+from .llm_setup import inspect_hardware_and_llm, _detect_optimal_threads
+
+def init_local_engine(gguf_file: str, ctx_size: int = 4096):
+    from llama_cpp import Llama
+    hw = inspect_hardware_and_llm()
+    gpu_offload = -1 if any(k in hw.gpu_backend for k in ("CUDA", "Metal", "Vulkan")) else 0
+    return Llama(model_path=gguf_file, n_ctx=ctx_size, n_threads=hw.recommended_threads, n_gpu_layers=gpu_offload)
 
 def _extract_json_block(raw_text: str) -> dict[str, Any]:
     """Extrait proprement un objet JSON depuis la réponse brute d'un LLM (même entouré de markdown)."""
@@ -36,10 +44,13 @@ def make_llamacpp_backend(model_path: str, n_ctx: int = 2048, n_threads: int | N
         verbose=False,
     )
 
-    def generate(prompt: str) -> str:
+    def generate(prompt: str, gbnf_grammar: str | None = None) -> str:
+        from llama_cpp import LlamaGrammar
+        gram = LlamaGrammar.from_string(gbnf_grammar) if gbnf_grammar else None
         res = llm.create_chat_completion(
+            grammar=gram,
             messages=[
-                {"role": "system", "content": "Tu es un extracteur de graphes de connaissances strict. Réponds UNIQUEMENT par un objet JSON valide."},
+                {"role": "system", "content": "Tu es un extracteur de graphes de connaissances strict. Réponds UNIQUEMENT par un objet JSON valide." if gbnf_grammar else "Tu es un ingénieur logiciel Python expert. Réponds UNIQUEMENT par du code Python pur et exécutable, sans JSON ni markdown."},
                 {"role": "user", "content": prompt},
             ],
             temperature=0.1,
@@ -50,13 +61,16 @@ def make_llamacpp_backend(model_path: str, n_ctx: int = 2048, n_threads: int | N
     return generate
 
 def make_openai_compat_backend(
-    base_url: str = "http://localhost:11434/v1",
-    model: str = "qwen2.5-coder:1.5b",
+    base_url: str | None = None,
+    model: str | None = None,
     api_key: str = "not-needed",
     json_mode: bool = True,
-) -> Callable[[str], str]:
-    """Adaptateur universel pour Ollama, llama-server, LM Studio, vLLM ou API Cloud."""
-    clean_base = base_url.rstrip("/")
+) -> Callable[..., str]:
+    """Adaptateur auto-adaptatif pour llama-server (avec GBNF), Ollama, LM Studio ou API Cloud."""
+    hw = inspect_hardware_and_llm() if (base_url is None or model is None) else None
+
+    resolved_url = base_url or (hw.active_server_url if hw and hw.active_server_url else "http://127.0.0")
+    clean_base = resolved_url.rstrip("/")
     if clean_base.endswith("/chat/completions"):
         endpoint = clean_base
     elif clean_base.endswith("/v1"):
@@ -64,20 +78,34 @@ def make_openai_compat_backend(
     else:
         endpoint = clean_base + "/v1/chat/completions"
 
-    def generate(prompt: str) -> str:
-        payload = json.dumps({
-            "model": model,
+    if model:
+        resolved_model = model
+    elif hw and hw.loaded_models:
+        rec = hw.recommended_hf_file.removesuffix(".gguf")
+        resolved_model = next((m for m in hw.loaded_models if rec in m), hw.loaded_models[0])
+    elif hw:
+        resolved_model = hw.recommended_hf_file.removesuffix(".gguf")
+    else:
+        resolved_model = "default"
+
+    def generate(prompt: str, gbnf_grammar: str | None = None) -> str:
+        sys_msg = "Tu es un extracteur de graphes de connaissances strict. Réponds UNIQUEMENT par un objet JSON valide." if (gbnf_grammar or json_mode) else "Tu es un ingénieur logiciel Python expert. Réponds UNIQUEMENT par du code Python pur et exécutable, sans JSON ni markdown."
+        body: dict[str, Any] = {
+            "model": resolved_model,
             "messages": [
-                {"role": "system", "content": "Tu es un extracteur de graphes de connaissances strict. Réponds UNIQUEMENT par un objet JSON valide."},
+                {"role": "system", "content": sys_msg},
                 {"role": "user", "content": prompt},
             ],
             "temperature": 0.1,
-            **({"response_format": {"type": "json_object"}} if json_mode else {}),
-        }).encode("utf-8")
+        }
+        if gbnf_grammar:
+            body["grammar"] = gbnf_grammar
+        elif json_mode:
+            body["response_format"] = {"type": "json_object"}
 
         req = urllib.request.Request(
             endpoint,
-            data=payload,
+            data=json.dumps(body).encode("utf-8"),
             headers={
                 "Content-Type": "application/json",
                 "Authorization": f"Bearer {api_key}",
@@ -180,17 +208,23 @@ class CertifiedKnowledgeExtractor:
         if feedback:
             prompt += f"\nATTENTION - Ta réponse précédente a été rejetée :\n{feedback}\nCorrige le JSON."
         return prompt
-
+        
     def extract_from_text(
         self,
         text: str,
-        llm_fn: Callable[[str], str],
+        llm_fn: Callable[..., str],
         max_retries: int = 3,
+        use_gbnf: bool = True,
     ) -> ValidationReport:
+        
+        gbnf = self.schema.to_gbnf() if (use_gbnf and hasattr(self.schema, "to_gbnf")) else None
+        accepts_gbnf = "gbnf_grammar" in inspect.signature(llm_fn).parameters
+
         def attempt(feedback: str | None) -> dict[str, Any]:
             prompt = self.build_prompt(text, feedback)
-            raw = llm_fn(prompt)
+            raw = llm_fn(prompt, gbnf_grammar=gbnf) if (gbnf and accepts_gbnf) else llm_fn(prompt)
             return _normalize_llm_payload(_extract_json_block(raw))
+
 
         # Boucle de raffinement avec validation de l'esquisse étendue (unicité + couverture)
         feedback: str | None = None

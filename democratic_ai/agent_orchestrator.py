@@ -1,9 +1,31 @@
 from __future__ import annotations
+import json
+import os
+from pathlib import Path
+import re
+import subprocess, tempfile, shutil
+
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
 from .ai_discovery import TrameOpenWorldReasoner
 from .code_architect import audit_python_package, build_patch_repair_prompt, simulate_patch_on_package
+from .mes import load_mes_from_file, save_mes_to_file
+
+def _verify_with_pytest(repo_dir: str, files: dict[str, str]) -> tuple[bool, str]:
+    with tempfile.TemporaryDirectory() as tmp:
+        work = Path(tmp) / "repo"
+        shutil.copytree(repo_dir, work, ignore=shutil.ignore_patterns(".git", ".venv", "__pycache__"))
+        pkg = work / Path(repo_dir).resolve().name
+        target_pkg = pkg if pkg.is_dir() else work
+        tests_dir = work / "tests"
+        tests_dir.mkdir(exist_ok=True)
+        for fname, content in files.items():
+            dest = (tests_dir if fname.startswith("test_") else target_pkg) / Path(fname).name
+            dest.write_text(content, encoding="utf-8")
+        res = subprocess.run(["pytest", "-q"], cwd=work, env={**os.environ, "PYTHONPATH": "."}, capture_output=True, text=True, timeout=15)
+        ok = (res.returncode == 0) and ("passed" in res.stdout)
+        return ok, (res.stdout + "\n" + res.stderr).strip()
 
 @dataclass(frozen=True, slots=True)
 class ClarificationStep:
@@ -119,6 +141,35 @@ class MicroStepResult:
     code: str
     diagnostic: str
 
+def _unwrap_python_code(raw: str) -> str:
+    txt = raw.strip()
+    if txt.startswith("```"):
+        txt = "\n".join(l for l in txt.splitlines() if not l.strip().startswith("```")).strip()
+    if not txt.startswith("{"):
+        return txt
+    try:
+        obj = json.loads(txt)
+    except Exception:
+        return txt
+    chunks: list[str] = []
+    def collect(v: Any) -> None:
+        if isinstance(v, str) and any(k in v for k in ("def ", "class ", "import ", "assert ", "return ")):
+            chunks.append(v.strip())
+        elif isinstance(v, dict):
+            head = v.get("function") or v.get("signature")
+            if head and "body" in v:
+                body = "\n".join(v["body"]) if isinstance(v["body"], list) else str(v["body"])
+                indented = "\n".join("    " + l if l.strip() else "" for l in body.splitlines())
+                chunks.append(f"{str(head).strip()}\n{indented}")
+            else:
+                for sub in v.values():
+                    collect(sub)
+        elif isinstance(v, list):
+            for item in v:
+                collect(item)
+    collect(obj)
+    return "\n\n".join(chunks).strip() if chunks else txt
+
 class SketchGuidedCoder:
     """
     Producteur de code pas-à-pas dirigé par Esquisse (optimisé pour petits LLM locaux) :
@@ -151,19 +202,7 @@ class SketchGuidedCoder:
         last_diag = ""
 
         for _ in range(max_retries + 1):
-            raw = llm_fn(prompt).strip()
-            if raw.startswith("{"):
-                try:
-                    obj = json.loads(raw)
-                    if "code" in obj:
-                        raw = str(obj["code"]).strip()
-                    elif "tests" in obj and isinstance(obj["tests"], list):
-                        raw = "\n\n".join(t.get("code", "") for t in obj["tests"] if isinstance(t, dict)).strip()
-                except Exception:
-                    pass
-            if raw.startswith("```"):
-                lines = [l for l in raw.splitlines() if not l.strip().startswith("```")]
-                raw = "\n".join(lines).strip()
+            raw = _unwrap_python_code(llm_fn(prompt))
 
             sim = simulate_patch_on_package(self.repo_dir, target_file, raw)
             if sim.is_valid:
@@ -193,7 +232,6 @@ class SketchGuidedCoder:
                 break
         return results
 
-from pathlib import Path
 from .mes import MemoryEvolutiveSystem, Object, Pattern
 
 def apply_validated_patch(repo_dir: str, target_file: str, code: str) -> str:
@@ -227,10 +265,6 @@ class WebMemoryStore:
             "total_patterns": len(col.patterns),
             "analogous_patterns": analogues,
         }
-
-import json
-import re
-from .mes import load_mes_from_file, save_mes_to_file
 
 def extract_cone_slots_from_text(
     clarifier: InteractiveConeClarifier,
@@ -298,9 +332,35 @@ class FeatureOrchestrator:
         test_spec = f"Écris les tests unitaires pytest pour `{module_file}` : {specification}"
         test_res = self.coder.run_step("Tests unitaires", test_file, test_spec, llm_fn)
 
+        def _prep_test(code: str) -> str:
+            mod_stem = Path(module_file).stem
+            root_p = Path(self.repo_dir).resolve()
+            has_subpkg = (root_p / root_p.name).is_dir()
+            imp_mod = f"{root_p.name}.{mod_stem}" if has_subpkg else mod_stem
+            if has_subpkg:
+                code = code.replace(f"from {mod_stem} ", f"from {imp_mod} ").replace(f"import {mod_stem}", f"import {imp_mod}")
+            if f"from {imp_mod}" not in code and f"import {imp_mod}" not in code:
+                code = f"import pytest\nfrom {imp_mod} import *\n\n{code}"
+            return code
+
         files = {module_file: mod_res.code}
         if test_res.is_valid:
-            files[test_file] = test_res.code
+            files[test_file] = _prep_test(test_res.code)
+            ok_pytest, py_out = _verify_with_pytest(self.repo_dir, files)
+            if not ok_pytest:
+                tail = "\n".join(py_out.splitlines()[-15:])
+                fix_spec = f"{specification}\n\nÉchec pytest précédent à corriger :\n{tail}"
+                if test_file in py_out:
+                    t_fix = self.coder.run_step("Correction test pytest", test_file, f"{test_spec}\n\nCorrige cette erreur pytest :\n{tail}", llm_fn)
+                    if t_fix.is_valid:
+                        files[test_file] = _prep_test(t_fix.code)
+                else:
+                    mod_retry = self.coder.run_step("Correction après pytest", module_file, fix_spec, llm_fn)
+                    if mod_retry.is_valid:
+                        files[module_file] = mod_retry.code
+                ok_pytest, py_out = _verify_with_pytest(self.repo_dir, files)
+                if not ok_pytest:
+                    return FeatureDelivery(feature_name, False, files, {}, f"Échec des tests pytest :\n{py_out}")
 
         # 3. Consolider automatiquement l'apprentissage dans la Mémoire Évolutive (MES)
         nodes = [Path(module_file).stem, feature_name]

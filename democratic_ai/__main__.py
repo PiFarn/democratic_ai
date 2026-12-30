@@ -96,6 +96,29 @@ def main(argv: list[str] | None = None) -> int:
         elif args.command == "install-hook":
             print(install_git_pre_push_hook(args.repo))
             return 0
+        elif args.command == "setup-llm":
+            prof = inspect_hardware_and_llm()
+            print("=== Diagnostic Matériel & LLM Local ===")
+            print(f"OS / CPU   : {prof.os_name} ({prof.cpu_cores} threads, {prof.recommended_threads} recommandés)")
+            print(f"RAM / GPU  : {prof.ram_gb} Go | {prof.gpu_backend} ({prof.gpu_name})")
+            print(f"Profil     : {prof.tier}")
+            print(f"Modèle rec.: {prof.recommended_model_name}")
+            if prof.active_server_url:
+                print(f"Serveur    : ACTIF sur {prof.active_server_url} (modèles: {', '.join(prof.loaded_models)})")
+            if prof.local_gguf_files:
+                print(f"GGUF trouvés ({len(prof.local_gguf_files)}) : {prof.local_gguf_files[0]} ...")
+            if args.download:
+                dest = download_recommended_gguf(target_dir=args.dir)
+                print(f"Modèle téléchargé dans : {dest}")
+            else:
+                print("\nCommandes recommandées :")
+                print("\n".join(prof.install_commands))
+            return 0
+
+        elif args.command == "mcp":
+            serve_mcp_stdio()
+            return 0
+
         elif args.command == "ui":
             launch_web_ui(port=args.port, mode=args.mode)
         elif args.command == "info":

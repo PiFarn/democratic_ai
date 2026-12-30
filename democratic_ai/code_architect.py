@@ -106,10 +106,20 @@ def _extract_python_info(rel_path: str, content: str, pkg_name: str, mod_name: s
 
     for node in tree.body:
         if isinstance(node, ast.ClassDef) and not node.name.startswith("_"):
-            apis.append(f"class {node.name}")
-        elif isinstance(node, ast.FunctionDef) and not node.name.startswith("_"):
-            args = [a.arg for a in node.args.args if a.arg != "self"]
-            apis.append(f"{node.name}({', '.join(args)})")
+            doc = (ast.get_docstring(node) or "").strip().splitlines()
+            hint = f"  # {doc[0][:70]}" if doc and doc[0].strip() else ""
+            apis.append(f"class {node.name}{hint}")
+        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and not node.name.startswith("_"):
+            fmt_args: list[str] = []
+            for a in node.args.args:
+                if a.arg == "self":
+                    continue
+                ann = f": {ast.unparse(a.annotation)}" if a.annotation else ""
+                fmt_args.append(f"{a.arg}{ann}")
+            ret = f" -> {ast.unparse(node.returns)}" if node.returns else ""
+            doc = (ast.get_docstring(node) or "").strip().splitlines()
+            hint = f"  # {doc[0][:70]}" if doc and doc[0].strip() else ""
+            apis.append(f"{node.name}({', '.join(fmt_args)}){ret}{hint}")
 
     for node in ast.walk(tree):
         if isinstance(node, ast.ImportFrom) and node.level >= 1 and node.module:

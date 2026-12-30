@@ -82,6 +82,38 @@ class RelationalSchema:
 
         return SetModel(self.sketch, sets, funcs)
 
+    def to_gbnf(self, strict_domains: bool = True, open_types: set[str] | None = None) -> str:
+        """Compile le schéma en grammaire GBNF souple (UTF-8, nombres/booléens, domaines optionnels)."""
+        open_set = open_types or set()
+        rules = [
+            'root ::= "{" ws "\\"tables\\"" ws ":" ws tables-obj ws "," ws "\\"relations\\"" ws ":" ws rels-obj ws "}"',
+            'ws ::= [ \\t\\n]*',
+            'str ::= "\\"" [^"\\\\\\n\\r]+ "\\""',
+            'prim ::= str | "-"? [0-9]+ ("." [0-9]+)? | "true" | "false"',
+            'str-list ::= "[" ws "]" | "[" ws str (ws "," ws str)* ws "]"',
+            'kv-map ::= "{" ws "}" | "{" ws str ws ":" ws prim (ws "," ws str ws ":" ws prim)* ws "}"',
+        ]
+        t_fields = [f'"\\"{ent}\\"" ws ":" ws str-list' for ent in self.entities]
+        rules.append(f'tables-obj ::= "{{" ws {" ws \",\" ws ".join(t_fields) if t_fields else ""} ws "}}"')
+    
+        r_fields = []
+        for name, arr in self.arrow_map.items():
+            cod_name = arr.cod.value
+            domain = self.type_domains.get(arr.cod)
+            if strict_domains and domain and cod_name not in open_set:
+                allowed = " | ".join(
+                    f'"\\"{v}\\""' if isinstance(v, str) else str(v).lower()
+                    for v in domain
+                )
+                rules.append(f"val-{name} ::= {allowed}")
+                rules.append(f'map-{name} ::= "{{" ws "}}" | "{{" ws str ws ":" ws val-{name} (ws "," ws str ws ":" ws val-{name})* ws "}}"')
+                r_fields.append(f'"\\"{name}\\"" ws ":" ws map-{name}')
+            else:
+                r_fields.append(f'"\\"{name}\\"" ws ":" ws kv-map')
+    
+        rules.append(f'rels-obj ::= "{{" ws {" ws \",\" ws ".join(r_fields) if r_fields else ""} ws "}}"')
+        return "\n".join(rules)
+
 
 def migrate_pullback(schema_mapping: Functor, target_instance: SetModel) -> SetModel:
     """

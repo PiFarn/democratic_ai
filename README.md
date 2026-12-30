@@ -7,9 +7,9 @@ Lightweight local LLMs (1.5B–7B) often struggle with ambiguous prompts, noisy 
 ## Why `democratic_ai` Makes Small LLMs Perform Like Large Ones
 
 1. **Minimalist User Clarification (`InteractiveConeClarifier`)**: Models user requests as a projective cone, extracts known slots from natural language, and asks *only* the missing discriminating question before calling the LLM.
-2. **Noise-Free Web Synthesis (`PatchworkWebSynthesizer` & `web_researcher.py`)**: Fetches web snippets (DuckDuckGo Lite, no API key), extracts factual triplets, and aligns sources via Patchwork C-connections—separating **verified consensus** from **explicit contradictions** while shrinking context size by 10x.
+2. **Local Docs & Noise-Free Web Synthesis (`PatchworkWebSynthesizer` & `web_researcher.py`)**: Indexes local `.md`/`.rst`/`.py` docs first (plus optional `SEARXNG_URL` or DuckDuckGo Lite), extracts factual triplets, and aligns sources via Patchwork C-connections—separating **verified consensus** from **explicit contradictions** while shrinking context size by 10x.
 3. **Persistent Evolutive Memory (`MemoryEvolutiveSystem` — A. Ehresmann)**: Replaces flat vector RAG with time-indexed categories $\mathcal{K}_t$, concept colimits, structural analogy recall, and automatic disk persistence (`.democratic_ai_memory.json`).
-4. **Sketch-Driven Multi-File Code Production (`SketchGuidedCoder` & `FeatureOrchestrator`)**: Decomposes coding tasks into small, AST-verified micro-steps (*Interfaces → Implementation → Unit Tests*), writes validated files to disk, consolidates learned patterns into memory, and enforces a strict **Git `HEAD` Guardrail**.
+4. **Constrained Decoding & Sandbox-Tested Code (`RelationalSchema.to_gbnf()`, `SketchGuidedCoder` & `FeatureOrchestrator`)**: Compiles categorical schemas into formal GBNF grammars for `llama.cpp`, injects full typed AST signatures + docstrings, runs generated modules and `pytest` suites in an isolated sandbox before MES consolidation, and enforces a strict **Git `HEAD` Guardrail**.
 
 ## Quick Start (Zero External Dependencies)
 

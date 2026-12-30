@@ -9,6 +9,13 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+# def _optimal_llama_threads(has_gpu: bool) -> int:
+#     logical = os.cpu_count() or 4
+#     if has_gpu:
+#         return min(4, logical)
+#     # Sur CPU hybride ou portable (12-16 threads), plafonner à la moitié évite la saturation mémoire et les E-cores lents
+#     return max(2, min(8, logical // 2))
+
 @dataclass(frozen=True, slots=True)
 class HardwareProfile:
     os_name: str
@@ -24,6 +31,7 @@ class HardwareProfile:
     active_server_url: str | None
     local_gguf_files: list[str]
     loaded_models: list[str]
+    recommended_threads: int = 4
 
 def _detect_ram_gb() -> float:
     try:
@@ -91,6 +99,7 @@ def inspect_hardware_and_llm() -> HardwareProfile:
     ram_gb = _detect_ram_gb()
     cores = os.cpu_count() or 4
     gpu_backend, gpu_name = _detect_gpu()
+    threads = _detect_optimal_threads()
     active_url, loaded_models = _probe_local_servers()
     local_ggufs = _find_local_gguf()
 
@@ -119,6 +128,12 @@ def inspect_hardware_and_llm() -> HardwareProfile:
         f"python -m democratic_ai setup-llm --download --dir ./models",
     ]
 
+    rec_stem = hf_file.removesuffix(".gguf").lower()
+    loaded_models = sorted(
+        loaded_models,
+        key=lambda m: (0 if rec_stem in m.lower() else (1 if "qwen2.5-coder-3b" in m.lower() else 2), m),
+    )
+
     return HardwareProfile(
         os_name=f"{platform.system()} ({platform.machine()})",
         cpu_cores=cores,
@@ -133,6 +148,7 @@ def inspect_hardware_and_llm() -> HardwareProfile:
         active_server_url=active_url,
         local_gguf_files=local_ggufs,
         loaded_models=loaded_models,
+        recommended_threads=threads,
     )
 
 def download_recommended_gguf(target_dir: str = "models") -> str:
@@ -148,3 +164,45 @@ def download_recommended_gguf(target_dir: str = "models") -> str:
     print(f"Téléchargement de {prof.recommended_hf_file} depuis Hugging Face...")
     urllib.request.urlretrieve(url, dest)
     return str(dest)
+
+def _detect_optimal_threads() -> int:
+    """
+    Calcule le nombre optimal de threads CPU pour llama.cpp :
+    - Sur architectures hybrides (Intel P-cores / E-cores) sous Linux : isole les P-cores.
+    - Sinon : retourne le nombre de cœurs physiques (sans Hyper-Threading).
+    """
+    # 1. Linux : inspection des fréquences max par cœur physique dans /sys
+    try:
+        cpu_dir = Path("/sys/devices/system/cpu")
+        if cpu_dir.exists():
+            core_freqs: dict[str, int] = {}
+            for cpu in cpu_dir.glob("cpu[0-9]*"):
+                topo = cpu / "topology" / "core_id"
+                freq_file = cpu / "cpufreq" / "cpuinfo_max_freq"
+                if topo.exists() and freq_file.exists():
+                    cid = topo.read_text().strip()
+                    freq = int(freq_file.read_text().strip())
+                    core_freqs[cid] = max(core_freqs.get(cid, 0), freq)
+            if core_freqs:
+                max_f = max(core_freqs.values())
+                # Ne garder que les cœurs à haute fréquence (P-cores >= 85% de la freq max)
+                p_cores = sum(1 for f in core_freqs.values() if f >= max_f * 0.85)
+                if p_cores >= 2:
+                    return p_cores
+    except Exception:
+        pass
+
+    # 2. Repli multi-OS (macOS / Linux / Windows) : cœurs physiques
+    if shutil.which("lscpu"):
+        res = subprocess.run(["lscpu", "-p=CORE"], capture_output=True, text=True)
+        if res.returncode == 0:
+            cores = {line.strip() for line in res.stdout.splitlines() if line and not line.startswith("#")}
+            if cores:
+                return max(1, len(cores))
+
+    if platform.system() == "Darwin":
+        res = subprocess.run(["sysctl", "-n", "hw.perflevel0.physicalcpu"], capture_output=True, text=True)
+        if res.returncode == 0 and res.stdout.strip().isdigit():
+            return int(res.stdout.strip())
+
+    return max(1, (os.cpu_count() or 4) // 2)
