@@ -350,7 +350,7 @@ class FeatureOrchestrator:
             if not ok_pytest:
                 tail = "\n".join(py_out.splitlines()[-15:])
                 fix_spec = f"{specification}\n\nÉchec pytest précédent à corriger :\n{tail}"
-                if test_file in py_out:
+                if f"ERROR collecting tests/{test_file}" in py_out or f"tests/{test_file}" in py_out and ("SyntaxError" in py_out or "IndentationError" in py_out):
                     t_fix = self.coder.run_step("Correction test pytest", test_file, f"{test_spec}\n\nCorrige cette erreur pytest :\n{tail}", llm_fn)
                     if t_fix.is_valid:
                         files[test_file] = _prep_test(t_fix.code)

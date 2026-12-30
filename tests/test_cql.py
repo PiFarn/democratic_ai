@@ -195,3 +195,21 @@ def test_migration_html_report(tmp_path):
     assert out_html.exists()
     content = out_html.read_text(encoding="utf-8")
     assert "row1" in content and "Sigma_F" in content
+
+
+def test_relational_schema_to_gbnf():
+    from democratic_ai.cql import RelationalSchema
+
+    schema = RelationalSchema(
+        entities=["Facture"],
+        types={"Statut": ("Payée", "En attente")},
+        arrows=[("statut", "Facture", "Statut")],
+    )
+    strict_gbnf = schema.to_gbnf(strict_domains=True)
+    assert "root ::=" in strict_gbnf
+    assert r'"\"Facture\""' in strict_gbnf
+    assert r'val-statut ::= "\"Payée\"" | "\"En attente\""' in strict_gbnf
+
+    open_gbnf = schema.to_gbnf(strict_domains=True, open_types={"Statut"})
+    assert "val-statut ::=" not in open_gbnf
+    assert r'"\"statut\"" ws ":" ws kv-map' in open_gbnf

@@ -104,3 +104,35 @@ def test_feature_orchestrator_multi_file_and_mes(tmp_path):
     assert "test_math_helper.py" in delivery.files_generated
     assert delivery.memory_record["concept"] == "Feature_Arithmetique"
     assert mem_file.exists()
+
+
+def test_verify_with_pytest_and_self_repair(tmp_path):
+    from democratic_ai import FeatureOrchestrator
+    from democratic_ai.agent_orchestrator import _verify_with_pytest
+
+    ok, out = _verify_with_pytest("democratic_ai", {
+        "calc_ok.py": "def double(x: int) -> int:\n    return x * 2\n",
+        "test_calc_ok.py": "from calc_ok import double\n\ndef test_double():\n    assert double(3) == 6\n",
+    })
+    assert ok is True and "1 passed" in out
+
+    bad_ok, bad_out = _verify_with_pytest("democratic_ai", {
+        "calc_bad.py": "def double(x: int) -> int:\n    return x + 1\n",
+        "test_calc_bad.py": "from calc_bad import double\n\ndef test_double():\n    assert double(3) == 6\n",
+    })
+    assert bad_ok is False and "AssertionError" in bad_out
+
+    mem_file = tmp_path / "mes_repair.json"
+    orch = FeatureOrchestrator("democratic_ai", memory_path=str(mem_file))
+    calls = {"n": 0}
+
+    def buggy_then_fixed_llm(prompt: str) -> str:
+        if "Écris les tests unitaires" in prompt:
+            return "def test_triple():\n    assert triple(4) == 12\n"
+        calls["n"] += 1
+        if calls["n"] == 1:
+            return "def triple(x: int) -> int:\n    return x * 2\n"
+        return "def triple(x: int) -> int:\n    return x * 3\n"
+
+    delivery = orch.build_and_memorize("Triple", "triple_mod.py", "Triple un entier", buggy_then_fixed_llm)
+    assert delivery.is_valid is True and calls["n"] == 2
