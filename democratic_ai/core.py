@@ -308,14 +308,6 @@ class Functor:
             tuple(sorted(self.arr_map.items(), key=lambda kv: str(kv[0].value))),
         ))
 
-    def __hash__(self) -> int:
-        return hash((
-            self.dom,
-            self.cod,
-            tuple(sorted(self.obj_map.items(), key=lambda kv: str(kv[0].value))),
-            tuple(sorted(self.arr_map.items(), key=lambda kv: str(kv[0].value))),
-        ))
-
     def dual(self) -> Functor:
         """Foncteur dual f^op : G^op -> G'^op (C. Lair, Diagrammes 45-46, §2.2.b)."""
         return Functor(
