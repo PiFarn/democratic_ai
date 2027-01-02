@@ -89,3 +89,99 @@ def test_multilanguage_architecture_audit(tmp_path):
 
     rep_rs = audit_python_package(str(rs_dir))
     assert "Rust" in rep_rs.languages and rep_rs.is_valid is True
+
+def test_python_import_resolution():
+    import ast
+    from democratic_ai.code_architect import _resolve_python_import
+
+    package = "democratic_ai"
+    module = "democratic_ai.agent_orchestrator"
+
+    cases = [
+        (
+            "import democratic_ai.core",
+            False,
+            ["democratic_ai.core"],
+        ),
+        (
+            "from democratic_ai.core import Category",
+            False,
+            ["democratic_ai.core"],
+        ),
+        (
+            "from .core import Category",
+            False,
+            ["democratic_ai.core"],
+        ),
+        (
+            "from . import core",
+            False,
+            ["democratic_ai"],
+        ),
+        (
+            "from .families import ProjectiveFamily",
+            False,
+            ["democratic_ai.families"],
+        ),
+    ]
+
+    for source, is_package, expected in cases:
+        node = ast.parse(source).body[0]
+        assert _resolve_python_import(
+            node, package, module, is_package
+        ) == expected
+
+
+def test_nested_relative_import_resolution():
+    import ast
+    from democratic_ai.code_architect import _resolve_python_import
+
+    node = ast.parse("from .core import Engine").body[0]
+
+    result = _resolve_python_import(
+        node,
+        "democratic_ai",
+        "democratic_ai.engine.runner",
+    )
+
+    assert result == ["democratic_ai.engine.core"]
+
+def test_nested_package_import_resolution():
+    import ast
+    from democratic_ai.code_architect import _resolve_python_import
+
+    node = ast.parse("from ..core import Engine").body[0]
+
+    result = _resolve_python_import(
+        node,
+        "democratic_ai",
+        "democratic_ai.engine.runner",
+    )
+
+    assert result == ["democratic_ai.core"]
+
+
+def test_architecture_detects_nested_cycles(tmp_path):
+    from democratic_ai.code_architect import audit_python_package
+
+    package = tmp_path / "sample"
+    package.mkdir()
+
+    (package / "a.py").write_text(
+        "from .subpackage.b import run\n",
+        encoding="utf-8",
+    )
+
+    subpackage = package / "subpackage"
+    subpackage.mkdir()
+    (subpackage / "__init__.py").write_text("", encoding="utf-8")
+
+    (subpackage / "b.py").write_text(
+        "from ..a import helper\n",
+        encoding="utf-8",
+    )
+
+    rep = audit_python_package(str(package))
+
+    assert rep.is_valid is False
+    assert len(rep.cycles) >= 1

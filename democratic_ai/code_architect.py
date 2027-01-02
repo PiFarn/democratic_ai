@@ -94,6 +94,52 @@ def _strip_comments(code: str) -> str:
     code = re.sub(r"//.*", "", code)
     return code
 
+def _resolve_python_import(
+    node: ast.Import | ast.ImportFrom,
+    package_name: str,
+    module_name: str,
+    is_package: bool = False,
+) -> list[str]:
+    """Résout les imports Python internes vers leurs modules qualifiés."""
+
+    resolved: list[str] = []
+
+    if isinstance(node, ast.Import):
+        for alias in node.names:
+            if alias.name == package_name or alias.name.startswith(package_name + "."):
+                resolved.append(alias.name)
+
+    elif isinstance(node, ast.ImportFrom):
+        if node.level:
+            current_package = (
+                module_name
+                if is_package
+                else module_name.rpartition(".")[0]
+            )
+
+            parts = current_package.split(".") if current_package else []
+            ascend = node.level - 1
+
+            if ascend > len(parts):
+                return []
+
+            base = ".".join(parts[:len(parts) - ascend]) if ascend else ".".join(parts)
+
+            target = (
+                f"{base}.{node.module}"
+                if base and node.module
+                else node.module or base
+            )
+
+        else:
+            target = node.module or ""
+
+        if target == package_name or target.startswith(package_name + "."):
+            resolved.append(target)
+
+    return sorted(set(resolved))
+
+
 def _extract_python_info(rel_path: str, content: str, pkg_name: str, mod_name: str) -> tuple[list[str], list[str]]:
     apis: list[str] = []
     deps: list[str] = []
@@ -121,16 +167,34 @@ def _extract_python_info(rel_path: str, content: str, pkg_name: str, mod_name: s
             hint = f"  # {doc[0][:70]}" if doc and doc[0].strip() else ""
             apis.append(f"{node.name}({', '.join(fmt_args)}){ret}{hint}")
 
+    # Old section start
+    # for node in ast.walk(tree):
+    #     if isinstance(node, ast.ImportFrom) and node.level >= 1 and node.module:
+    #         target = node.module.split(".")[0]
+    #         if target != mod_name:
+    #             deps.append(target)
+    #     elif isinstance(node, ast.ImportFrom) and node.module and node.module.startswith(f"{pkg_name}."):
+    #         target = node.module.split(".")[1]
+    #         if target != mod_name:
+    #             deps.append(target)
+    # return apis, deps
+    # Old section end
+    module_name = f"{pkg_name}.{mod_name}"
+    is_package = rel_path.endswith("__init__.py")
+
     for node in ast.walk(tree):
-        if isinstance(node, ast.ImportFrom) and node.level >= 1 and node.module:
-            target = node.module.split(".")[0]
-            if target != mod_name:
-                deps.append(target)
-        elif isinstance(node, ast.ImportFrom) and node.module and node.module.startswith(f"{pkg_name}."):
-            target = node.module.split(".")[1]
-            if target != mod_name:
-                deps.append(target)
+        if isinstance(node, (ast.Import, ast.ImportFrom)):
+            deps.extend(
+                _resolve_python_import(
+                    node,
+                    pkg_name,
+                    module_name,
+                    is_package=is_package,
+                )
+            )
     return apis, deps
+
+
 
 def _extract_generic_info(ext: str, content: str, mod_name: str) -> tuple[str, list[str], list[str]]:
     clean = _strip_comments(content)
@@ -183,6 +247,7 @@ def _analyze_ast_sources(
     public_api: dict[str, list[str]] = {}
     detected_langs: set[str] = set()
 
+    # Old loop start
     for rel_path, content in sorted(sources.items()):
         p = Path(rel_path)
         ext = p.suffix.lower()
@@ -203,16 +268,147 @@ def _analyze_ast_sources(
         for a in apis:
             if a not in public_api[mod_name]:
                 public_api[mod_name].append(a)
+        # Old loop start
+        # for d in deps:
+        #     edges.append((mod_name, d))
+        # Old loop end
+        # Old loop start
+        # for d in deps:
+        #     if d == pkg_name:
+        #         continue
+
+        #     prefix = pkg_name + "."
+        #     if d.startswith(prefix):
+        #         d = d[len(prefix):]
+
+        #     target = d.split(".")[0]
+
+        #     if target != mod_name:
+        #         edges.append((mod_name, target))
+        # Old loop end
         for d in deps:
-            edges.append((mod_name, d))
+            prefix = pkg_name + "."
+
+            if d.startswith(prefix):
+                d = d[len(prefix):]
+
+            target = d.replace(".", "/")
+
+            candidates = {
+                Path(path).with_suffix("").as_posix(): Path(path).stem
+                for path in sources
+                if Path(path).suffix.lower() == ".py"
+            }
+
+            resolved = candidates.get(target)
+
+            if resolved and resolved != mod_name:
+                edges.append((mod_name, resolved))
+    # Old loop end
+        # Index des fichiers du projet pour résoudre les dépendances.
+    candidates = {}
+
+    for path in sources:
+        p = Path(path)
+
+        if p.suffix.lower() not in SUPPORTED_EXTS:
+            continue
+
+        if p.name in ("__init__.py", "setup.py") or p.name.startswith("test_"):
+            continue
+
+        candidates[p.with_suffix("").as_posix()] = p.stem
+
+    # Analyse de chaque fichier.
+    for rel_path, content in sorted(sources.items()):
+        p = Path(rel_path)
+        ext = p.suffix.lower()
+
+        if ext not in SUPPORTED_EXTS:
+            continue
+
+        if p.name in ("__init__.py", "setup.py") or p.name.startswith("test_"):
+            continue
+
+        mod_name = p.stem
+
+        if mod_name not in modules:
+            modules.append(mod_name)
+
+        public_api.setdefault(mod_name, [])
+
+        if ext == ".py":
+            detected_langs.add("Python")
+
+            module_path = p.with_suffix("").as_posix().replace("/", ".")
+
+            module_name = f"{pkg_name}.{module_path}"
+
+            apis, deps = _extract_python_info(
+                rel_path,
+                content,
+                pkg_name,
+                module_path,
+            )
+
+        else:
+            lang, apis, deps = _extract_generic_info(
+                ext,
+                content,
+                mod_name,
+            )
+
+            detected_langs.add(lang)
+
+        # Enregistrement de l'API publique.
+        for api in apis:
+            if api not in public_api[mod_name]:
+                public_api[mod_name].append(api)
+
+        # Résolution des dépendances.
+        for dep in deps:
+
+            if ext == ".py":
+                prefix = pkg_name + "."
+
+                if not dep.startswith(prefix):
+                    continue
+
+                target_path = dep[len(prefix):].replace(".", "/")
+
+                resolved = candidates.get(target_path)
+
+            else:
+                resolved = candidates.get(dep.replace(".", "/"))
+
+                if resolved is None:
+                    resolved = Path(dep).stem
+
+            if resolved and resolved != mod_name:
+                edges.append((mod_name, resolved))
 
     mod_set = set(modules)
     unique_edges = sorted({(u, v) for (u, v) in edges if v in mod_set})
 
     violations: list[str] = []
+    # Old loop start
     for src_forb, dst_forb in (forbidden_deps or []):
         if (src_forb, dst_forb) in unique_edges:
             violations.append(f"Violation architecturale : '{src_forb}' dépend de '{dst_forb}' (interdit).")
+    # Old loop end
+    for src_forb, dst_forb in (forbidden_deps or []):
+        matching_edges = {
+            (u, v)
+            for u, v in unique_edges
+            if u.rsplit(".", 1)[-1] == src_forb
+            and v.rsplit(".", 1)[-1] == dst_forb
+        }
+
+        if matching_edges:
+            violations.append(
+                f"Violation architecturale : "
+                f"'{src_forb}' dépend de '{dst_forb}' (interdit)."
+            )
 
     adj: dict[str, list[str]] = {m: [] for m in modules}
     for u, v in unique_edges:
