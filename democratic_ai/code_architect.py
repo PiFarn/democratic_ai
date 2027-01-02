@@ -94,7 +94,7 @@ def _strip_comments(code: str) -> str:
     code = re.sub(r"//.*", "", code)
     return code
 
-def _resolve_python_import(
+def _resolve_python_import_old(
     node: ast.Import | ast.ImportFrom,
     package_name: str,
     module_name: str,
@@ -138,9 +138,112 @@ def _resolve_python_import(
             resolved.append(target)
 
     return sorted(set(resolved))
+def _resolve_python_import(
+    node: ast.Import | ast.ImportFrom,
+    package_name: str,
+    module_name: str,
+    is_package: bool = False,
+    known_modules: set[str] | None = None,
+) -> list[str]:
+    """Résout les imports Python vers les modules réellement présents."""
+
+    resolved: set[str] = set()
+    strict_resolution = known_modules is not None
+
+    def add_if_internal(name: str) -> bool:
+        name = name.strip(".")
+
+        if not name:
+            return False
+
+        if not strict_resolution or name in known_modules:
+            resolved.add(name)
+            return True
+
+        return False
+
+    if isinstance(node, ast.Import):
+
+        for alias in node.names:
+            add_if_internal(alias.name)
+
+    elif isinstance(node, ast.ImportFrom):
+
+        if node.level:
+
+            current_package = (
+                module_name
+                if is_package
+                else module_name.rpartition(".")[0]
+            )
+
+            parts = current_package.split(".") if current_package else []
+            ascend = node.level - 1
+
+            if ascend > len(parts):
+                return []
+
+            base_parts = (
+                parts[:len(parts) - ascend]
+                if ascend
+                else parts
+            )
+
+            base = ".".join(base_parts)
+
+            target = (
+                f"{base}.{node.module}"
+                if base and node.module
+                else node.module or base
+            )
+
+        else:
+            target = node.module or ""
+
+        if not target:
+            return []
+
+        # Ancienne interface : on conserve le comportement historique.
+        if not strict_resolution:
+            add_if_internal(target)
+            return sorted(resolved)
+
+        # Nouvelle interface : résolution réelle des sous-modules.
+        found_submodule = False
+
+        for alias in node.names:
+
+            if alias.name == "*":
+                continue
+
+            candidate = f"{target}.{alias.name}"
+
+            if add_if_internal(candidate):
+                found_submodule = True
+
+        # Si aucun sous-module n'existe, on conserve le module parent.
+        if not found_submodule:
+            add_if_internal(target)
+
+    return sorted(resolved)
 
 
-def _extract_python_info(rel_path: str, content: str, pkg_name: str, mod_name: str) -> tuple[list[str], list[str]]:
+
+# Old signature
+# def _extract_python_info(
+#     rel_path: str,
+#     content: str,
+#     pkg_name: str,
+#     mod_name: str
+# ) -> tuple[list[str], list[str]]:
+def _extract_python_info(
+    rel_path: str,
+    content: str,
+    pkg_name: str,
+    mod_name: str,
+    known_modules: set[str] | None = None,
+) -> tuple[list[str], list[str]]:
+
     apis: list[str] = []
     deps: list[str] = []
     with warnings.catch_warnings():
@@ -179,20 +282,48 @@ def _extract_python_info(rel_path: str, content: str, pkg_name: str, mod_name: s
     #             deps.append(target)
     # return apis, deps
     # Old section end
-    module_name = f"{pkg_name}.{mod_name}"
-    is_package = rel_path.endswith("__init__.py")
+    # Old section start
+    # module_name = f"{pkg_name}.{mod_name}"
+    # is_package = rel_path.endswith("__init__.py")
+
+    # for node in ast.walk(tree):
+    #     if isinstance(node, (ast.Import, ast.ImportFrom)):
+    #         deps.extend(
+    #             _resolve_python_import(
+    #                 node,
+    #                 pkg_name,
+    #                 module_name,
+    #                 is_package=is_package,
+    #             )
+    #         )
+    # return apis, deps
+    # Old section end
+    known_modules = known_modules or set()
+
+    is_package = Path(rel_path).name == "__init__.py"
 
     for node in ast.walk(tree):
         if isinstance(node, (ast.Import, ast.ImportFrom)):
             deps.extend(
+                # Old code start
+                # _resolve_python_import(
+                #     node,
+                #     mod_name,
+                #     known_modules,
+                #     is_package=is_package,
+                # )
+                # Old code end
                 _resolve_python_import(
                     node,
                     pkg_name,
-                    module_name,
+                    mod_name,
                     is_package=is_package,
+                    known_modules=known_modules,
                 )
             )
-    return apis, deps
+
+    return apis, sorted(set(deps))
+
 
 
 
@@ -317,7 +448,11 @@ def _analyze_ast_sources(
         if p.name in ("__init__.py", "setup.py") or p.name.startswith("test_"):
             continue
 
-        candidates[p.with_suffix("").as_posix()] = p.stem
+        # candidates[p.with_suffix("").as_posix()] = p.stem
+        module_id = p.with_suffix("").as_posix().replace("/", ".")
+        candidates[p.with_suffix("").as_posix()] = module_id
+
+    known_modules = set(candidates.values())
 
     # Analyse de chaque fichier.
     for rel_path, content in sorted(sources.items()):
@@ -330,51 +465,162 @@ def _analyze_ast_sources(
         if p.name in ("__init__.py", "setup.py") or p.name.startswith("test_"):
             continue
 
+        # Old code start
         mod_name = p.stem
 
         if mod_name not in modules:
             modules.append(mod_name)
 
         public_api.setdefault(mod_name, [])
+        # Old code end
+        module_id = p.with_suffix("").as_posix().replace("/", ".")
+
+        if module_id not in modules:
+            modules.append(module_id)
+
+        public_api.setdefault(module_id, [])
 
         if ext == ".py":
             detected_langs.add("Python")
 
-            module_path = p.with_suffix("").as_posix().replace("/", ".")
+            # Old code start
+            # module_path = p.with_suffix("").as_posix().replace("/", ".")
 
-            module_name = f"{pkg_name}.{module_path}"
+            # module_name = f"{pkg_name}.{module_path}"
 
+            # apis, deps = _extract_python_info(
+            #     rel_path,
+            #     content,
+            #     pkg_name,
+            #     module_path,
+            # )
+            # Old code end
             apis, deps = _extract_python_info(
                 rel_path,
                 content,
                 pkg_name,
-                module_path,
+                module_id,
+                known_modules=known_modules,
             )
 
         else:
+            # Old code start
+            # lang, apis, deps = _extract_generic_info(
+            #     ext,
+            #     content,
+            #     mod_name,
+            # )
+            # Old code end
             lang, apis, deps = _extract_generic_info(
                 ext,
                 content,
-                mod_name,
+                p.stem,
             )
 
             detected_langs.add(lang)
 
         # Enregistrement de l'API publique.
+        # Old loop start
+        # for api in apis:
+        #     if api not in public_api[mod_name]:
+        #         public_api[mod_name].append(api)
+        # Old loop end
         for api in apis:
-            if api not in public_api[mod_name]:
-                public_api[mod_name].append(api)
+            if api not in public_api[module_id]:
+                public_api[module_id].append(api)
 
         # Résolution des dépendances.
+        # Old loop start
+        # for dep in deps:
+
+        #     if ext == ".py":
+        #         prefix = pkg_name + "."
+
+        #         if not dep.startswith(prefix):
+        #             continue
+
+        #         target_path = dep[len(prefix):].replace(".", "/")
+
+        #         resolved = candidates.get(target_path)
+
+        #     else:
+        #         resolved = candidates.get(dep.replace(".", "/"))
+
+        #         if resolved is None:
+        #             resolved = Path(dep).stem
+
+        #     if resolved and resolved != mod_name:
+        #         edges.append((mod_name, resolved))
+        # Old loop end
+        # Old loop start
+        # # Résolution des dépendances.
+        # for dep in deps:
+
+        #     if ext == ".py":
+        #         prefix = pkg_name + "."
+
+        #         if dep.startswith(prefix):
+        #             # Import absolu appartenant au package audité.
+        #             target_path = dep[len(prefix):]
+        #         else:
+        #             # Import absolu local d'un projet externe.
+        #             target_path = dep
+
+        #         target_path = target_path.replace(".", "/")
+
+        #         resolved = candidates.get(target_path)
+
+        #     else:
+        #         resolved = candidates.get(dep.replace(".", "/"))
+
+        #         if resolved is None:
+        #             resolved = Path(dep).stem
+
+        #     if resolved and resolved != mod_name:
+        #         edges.append((mod_name, resolved))
+        # Old loop end
+        # Résolution des dépendances.
+        # Old loop start
+        # for dep in deps:
+
+        #     if ext == ".py":
+        #         prefix = pkg_name + "."
+
+        #         if dep.startswith(prefix):
+        #             target_path = dep[len(prefix):]
+        #         else:
+        #             target_path = dep
+
+        #         target_path = target_path.replace(".", "/")
+        #         resolved = candidates.get(target_path)
+        # Old loop end
+        # Old loop start
+        # for dep in deps:
+        #     if dep != module_id and dep in known_modules:
+        #         edges.append((module_id, dep))
+
+        #     else:
+        #         resolved = candidates.get(dep.replace(".", "/"))
+
+        #         if resolved is None:
+        #             resolved = Path(dep).stem
+
+        #     if resolved and resolved != module_id:
+        #         edges.append((module_id, resolved))
+        # Old loop end
         for dep in deps:
+
+            resolved = None
 
             if ext == ".py":
                 prefix = pkg_name + "."
 
-                if not dep.startswith(prefix):
-                    continue
+                if dep.startswith(prefix):
+                    target_path = dep[len(prefix):]
+                else:
+                    target_path = dep
 
-                target_path = dep[len(prefix):].replace(".", "/")
+                target_path = target_path.replace(".", "/")
 
                 resolved = candidates.get(target_path)
 
@@ -384,17 +630,18 @@ def _analyze_ast_sources(
                 if resolved is None:
                     resolved = Path(dep).stem
 
-            if resolved and resolved != mod_name:
-                edges.append((mod_name, resolved))
+            if resolved and resolved != module_id:
+                if resolved in known_modules or resolved in modules:
+                    edges.append((module_id, resolved))
 
     mod_set = set(modules)
     unique_edges = sorted({(u, v) for (u, v) in edges if v in mod_set})
 
     violations: list[str] = []
     # Old loop start
-    for src_forb, dst_forb in (forbidden_deps or []):
-        if (src_forb, dst_forb) in unique_edges:
-            violations.append(f"Violation architecturale : '{src_forb}' dépend de '{dst_forb}' (interdit).")
+    # for src_forb, dst_forb in (forbidden_deps or []):
+    #     if (src_forb, dst_forb) in unique_edges:
+    #         violations.append(f"Violation architecturale : '{src_forb}' dépend de '{dst_forb}' (interdit).")
     # Old loop end
     for src_forb, dst_forb in (forbidden_deps or []):
         matching_edges = {
