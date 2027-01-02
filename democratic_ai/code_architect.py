@@ -248,64 +248,64 @@ def _analyze_ast_sources(
     detected_langs: set[str] = set()
 
     # Old loop start
-    for rel_path, content in sorted(sources.items()):
-        p = Path(rel_path)
-        ext = p.suffix.lower()
-        if ext not in SUPPORTED_EXTS or p.name in ("__init__.py", "setup.py") or p.name.startswith("test_"):
-            continue
-        mod_name = p.stem
-        if mod_name not in modules:
-            modules.append(mod_name)
-        public_api.setdefault(mod_name, [])
+    # for rel_path, content in sorted(sources.items()):
+    #     p = Path(rel_path)
+    #     ext = p.suffix.lower()
+    #     if ext not in SUPPORTED_EXTS or p.name in ("__init__.py", "setup.py") or p.name.startswith("test_"):
+    #         continue
+    #     mod_name = p.stem
+    #     if mod_name not in modules:
+    #         modules.append(mod_name)
+    #     public_api.setdefault(mod_name, [])
 
-        if ext == ".py":
-            detected_langs.add("Python")
-            apis, deps = _extract_python_info(rel_path, content, pkg_name, mod_name)
-        else:
-            lang, apis, deps = _extract_generic_info(ext, content, mod_name)
-            detected_langs.add(lang)
+    #     if ext == ".py":
+    #         detected_langs.add("Python")
+    #         apis, deps = _extract_python_info(rel_path, content, pkg_name, mod_name)
+    #     else:
+    #         lang, apis, deps = _extract_generic_info(ext, content, mod_name)
+    #         detected_langs.add(lang)
 
-        for a in apis:
-            if a not in public_api[mod_name]:
-                public_api[mod_name].append(a)
-        # Old loop start
-        # for d in deps:
-        #     edges.append((mod_name, d))
-        # Old loop end
-        # Old loop start
-        # for d in deps:
-        #     if d == pkg_name:
-        #         continue
+    #     for a in apis:
+    #         if a not in public_api[mod_name]:
+    #             public_api[mod_name].append(a)
+    #     # Old loop start
+    #     # for d in deps:
+    #     #     edges.append((mod_name, d))
+    #     # Old loop end
+    #     # Old loop start
+    #     # for d in deps:
+    #     #     if d == pkg_name:
+    #     #         continue
 
-        #     prefix = pkg_name + "."
-        #     if d.startswith(prefix):
-        #         d = d[len(prefix):]
+    #     #     prefix = pkg_name + "."
+    #     #     if d.startswith(prefix):
+    #     #         d = d[len(prefix):]
 
-        #     target = d.split(".")[0]
+    #     #     target = d.split(".")[0]
 
-        #     if target != mod_name:
-        #         edges.append((mod_name, target))
-        # Old loop end
-        for d in deps:
-            prefix = pkg_name + "."
+    #     #     if target != mod_name:
+    #     #         edges.append((mod_name, target))
+    #     # Old loop end
+    #     for d in deps:
+    #         prefix = pkg_name + "."
 
-            if d.startswith(prefix):
-                d = d[len(prefix):]
+    #         if d.startswith(prefix):
+    #             d = d[len(prefix):]
 
-            target = d.replace(".", "/")
+    #         target = d.replace(".", "/")
 
-            candidates = {
-                Path(path).with_suffix("").as_posix(): Path(path).stem
-                for path in sources
-                if Path(path).suffix.lower() == ".py"
-            }
+    #         candidates = {
+    #             Path(path).with_suffix("").as_posix(): Path(path).stem
+    #             for path in sources
+    #             if Path(path).suffix.lower() == ".py"
+    #         }
 
-            resolved = candidates.get(target)
+    #         resolved = candidates.get(target)
 
-            if resolved and resolved != mod_name:
-                edges.append((mod_name, resolved))
+    #         if resolved and resolved != mod_name:
+    #             edges.append((mod_name, resolved))
     # Old loop end
-        # Index des fichiers du projet pour résoudre les dépendances.
+    # Index des fichiers du projet pour résoudre les dépendances.
     candidates = {}
 
     for path in sources:
