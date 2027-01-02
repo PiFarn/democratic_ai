@@ -121,3 +121,101 @@ def test_external_typescript_project():
     assert "JS/TS" in report.languages
     assert report.is_valid
     assert report.public_api["engine"]
+
+def test_simulate_nested_patch_preserves_module_identity(tmp_path):
+    from democratic_ai.code_architect import simulate_patch_on_package
+
+    project = tmp_path / "external_project"
+    services = project / "services"
+    services.mkdir(parents=True)
+
+    (project / "runner.py").write_text(
+        "VALUE = 'root'\n",
+        encoding="utf-8",
+    )
+
+    (services / "__init__.py").write_text("", encoding="utf-8")
+
+    (services / "runner.py").write_text(
+        "VALUE = 'nested'\n",
+        encoding="utf-8",
+    )
+
+    report = simulate_patch_on_package(
+        str(project),
+        "services/runner.py",
+        "VALUE = 'patched'\n",
+    )
+
+    assert "runner" in report.modules
+    assert "services.runner" in report.modules
+    assert report.is_valid
+
+
+def test_simulate_patch_does_not_overwrite_root_module(tmp_path):
+    from democratic_ai.code_architect import simulate_patch_on_package
+
+    project = tmp_path / "external_project"
+    services = project / "services"
+    services.mkdir(parents=True)
+
+    (project / "runner.py").write_text(
+        "VALUE = 'root'\n",
+        encoding="utf-8",
+    )
+
+    (services / "__init__.py").write_text("", encoding="utf-8")
+
+    (services / "runner.py").write_text(
+        "VALUE = 'nested'\n",
+        encoding="utf-8",
+    )
+
+    report = simulate_patch_on_package(
+        str(project),
+        "services/runner.py",
+        "VALUE = 'patched'\n",
+    )
+
+    assert len(report.modules) == 2
+    assert "runner" in report.modules
+    assert "services.runner" in report.modules
+
+
+def test_simulate_patch_rejects_path_outside_project(tmp_path):
+    import pytest
+    from democratic_ai.code_architect import simulate_patch_on_package
+
+    project = tmp_path / "external_project"
+    project.mkdir()
+
+    with pytest.raises(ValueError):
+        simulate_patch_on_package(
+            str(project),
+            "../outside.py",
+            "VALUE = 42\n",
+        )
+
+def test_simulate_patch_rejects_symlink_outside_project(tmp_path):
+    import pytest
+    from democratic_ai.code_architect import simulate_patch_on_package
+
+    project = tmp_path / "project"
+    outside = tmp_path / "outside"
+
+    project.mkdir()
+    outside.mkdir()
+
+    (outside / "secret.py").write_text(
+        "VALUE = 42\n",
+        encoding="utf-8",
+    )
+
+    (project / "linked.py").symlink_to(outside / "secret.py")
+
+    with pytest.raises(ValueError):
+        simulate_patch_on_package(
+            str(project),
+            "linked.py",
+            "VALUE = 100\n",
+        )

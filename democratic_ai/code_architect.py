@@ -5,6 +5,7 @@ from pathlib import Path
 import re
 import subprocess
 import warnings
+import os
 
 from .cql import RelationalSchema
 
@@ -101,39 +102,61 @@ def _resolve_python_import(
     is_package: bool = False,
     known_modules: set[str] | None = None,
 ) -> list[str]:
-    """Résout les imports Python vers les modules réellement présents."""
+    """Résout les imports Python vers les modules internes du projet."""
 
-    resolved: set[str] = set()
     strict_resolution = known_modules is not None
+    resolved: set[str] = set()
+
+    def normalize_name(name: str) -> str:
+        name = name.strip(".")
+
+        if not strict_resolution:
+            return name
+
+        prefix = package_name + "."
+
+        if name == package_name:
+            return ""
+
+        if name.startswith(prefix):
+            return name[len(prefix):]
+
+        return name
 
     def add_if_internal(name: str) -> bool:
-        name = name.strip(".")
+        name = normalize_name(name)
 
         if not name:
             return False
 
-        if not strict_resolution or name in known_modules:
-            resolved.add(name)
-            return True
+        if strict_resolution and name not in known_modules:
+            return False
 
-        return False
+        resolved.add(name)
+        return True
 
     if isinstance(node, ast.Import):
-
         for alias in node.names:
             add_if_internal(alias.name)
 
     elif isinstance(node, ast.ImportFrom):
 
         if node.level:
-
             current_package = (
                 module_name
                 if is_package
                 else module_name.rpartition(".")[0]
             )
 
-            parts = current_package.split(".") if current_package else []
+            prefix = package_name + "."
+
+            if current_package == package_name:
+                parts = []
+            elif current_package.startswith(prefix):
+                parts = current_package[len(prefix):].split(".")
+            else:
+                parts = current_package.split(".")
+
             ascend = node.level - 1
 
             if ascend > len(parts):
@@ -147,41 +170,54 @@ def _resolve_python_import(
 
             base = ".".join(base_parts)
 
+            if base and not (
+                base == package_name
+                or base.startswith(package_name + ".")
+            ):
+                base = f"{package_name}.{base}"
+
+            if not base:
+                base = package_name
+
             target = (
                 f"{base}.{node.module}"
-                if base and node.module
-                else node.module or base
+                if node.module
+                else base
             )
 
         else:
             target = node.module or ""
 
-        if not target:
-            return []
+        target = normalize_name(target)
 
-        # Ancienne interface : on conserve le comportement historique.
         if not strict_resolution:
-            add_if_internal(target)
+            if target:
+                resolved.add(target)
+            else:
+                resolved.add(package_name)
+
             return sorted(resolved)
 
-        # Nouvelle interface : résolution réelle des sous-modules.
         found_submodule = False
 
         for alias in node.names:
-
             if alias.name == "*":
                 continue
 
-            candidate = f"{target}.{alias.name}"
+            candidate = (
+                f"{target}.{alias.name}"
+                if target
+                else alias.name
+            )
 
             if add_if_internal(candidate):
                 found_submodule = True
 
-        # Si aucun sous-module n'existe, on conserve le module parent.
-        if not found_submodule:
+        if not found_submodule and target:
             add_if_internal(target)
 
     return sorted(resolved)
+
 
 def _extract_python_info(
     rel_path: str,
@@ -216,8 +252,6 @@ def _extract_python_info(
             doc = (ast.get_docstring(node) or "").strip().splitlines()
             hint = f"  # {doc[0][:70]}" if doc and doc[0].strip() else ""
             apis.append(f"{node.name}({', '.join(fmt_args)}){ret}{hint}")
-
-    known_modules = known_modules or set()
 
     is_package = Path(rel_path).name == "__init__.py"
 
@@ -482,12 +516,60 @@ def simulate_patch_on_package(
     target_dir = sub_pkg if sub_pkg.is_dir() else root
     ignore_dirs = {".venv", "venv", "node_modules", "build", "dist", "target", ".git", "__pycache__", "tests", "test"}
 
-    sources = {
-        str(f.relative_to(target_dir)): f.read_text(encoding="utf-8", errors="ignore")
-        for f in sorted(target_dir.rglob("*"))
-        if f.is_file() and f.suffix.lower() in SUPPORTED_EXTS and not (set(f.parts) & ignore_dirs)
-    }
-    sources[Path(target_filename).name] = proposed_code
+    sources: dict[str, str] = {}
+
+    resolved_root = target_dir.resolve()
+
+    for file_path in sorted(target_dir.rglob("*")):
+        if not file_path.is_file():
+            continue
+
+        if file_path.suffix.lower() not in SUPPORTED_EXTS:
+            continue
+
+        if set(file_path.parts) & ignore_dirs:
+            continue
+
+        resolved_file = file_path.resolve()
+
+        try:
+            relative_path = resolved_file.relative_to(resolved_root)
+        except ValueError as exc:
+            raise ValueError(
+                f"Le fichier sort du projet via un lien symbolique : {file_path}"
+            ) from exc
+
+        if not resolved_file.is_file():
+            continue
+
+        sources[relative_path.as_posix()] = resolved_file.read_text(
+            encoding="utf-8",
+            errors="ignore",
+        )
+
+    target_path = Path(target_filename)
+
+    if target_path.is_absolute():
+        try:
+            target_path = target_path.resolve().relative_to(
+                target_dir.resolve()
+            )
+        except ValueError as exc:
+            raise ValueError(
+                f"Le fichier cible sort du projet : {target_filename}"
+            ) from exc
+
+    target_path = Path(
+        os.path.normpath(target_path.as_posix())
+    )
+
+    if target_path == Path(".") or ".." in target_path.parts:
+        raise ValueError(
+            f"Chemin de fichier invalide : {target_filename}"
+        )
+
+    sources[target_path.as_posix()] = proposed_code
+
     return _analyze_ast_sources(target_dir.name, sources, forbidden_deps=forbidden_deps)
 
 def build_patch_repair_prompt(
@@ -497,28 +579,123 @@ def build_patch_repair_prompt(
 ) -> str:
     if report.is_valid:
         return ""
-    mod_stem = Path(target_filename).stem
-    added_symbols = report.public_api.get(mod_stem, [])
+
+    target_path = Path(target_filename)
+
+    mod_id = (
+        target_path
+        .with_suffix("")
+        .as_posix()
+        .replace("/", ".")
+    )
+
+    # Compatibilité avec les anciens rapports.
+    if mod_id not in report.public_api:
+        legacy_id = target_path.stem
+        if legacy_id in report.public_api:
+            mod_id = legacy_id
+
+    # Extraction directe du code proposé.
+    proposed_apis: list[str] = []
+    proposed_deps: list[str] = []
+
+    if target_path.suffix.lower() in {"", ".py"}:
+        proposed_apis, proposed_deps = _extract_python_info(
+            target_filename,
+            proposed_code,
+            report.package_name,
+            mod_id,
+            known_modules=set(report.modules),
+        )
+
+    # Priorité aux symboles effectivement présents dans le code proposé.
+    added_symbols = (
+        proposed_apis
+        or report.public_api.get(mod_id, [])
+    )
+
     lines = [
-        f"Le code proposé pour `{target_filename}` a été rejeté par le garde-fou `{report.package_name}`.",
+        f"Le code proposé pour `{target_filename}` "
+        f"a été rejeté par le garde-fou `{report.package_name}`.",
         "",
         "Problèmes détectés :",
     ]
+
     for viol in report.layer_violations:
         lines.append(f"  - {viol}")
-    unique_cycles = sorted({tuple(c) for c in report.cycles}, key=len)
+
+    unique_cycles = sorted(
+        {tuple(c) for c in report.cycles},
+        key=len,
+    )
+
     for cyc in unique_cycles[:4]:
-        lines.append(f"  - Cycle de dépendances créé : {' -> '.join(cyc)}")
-    bad_targets = [v for (u, v) in report.imports if u == mod_stem and any(v in cyc for cyc in report.cycles)]
+        lines.append(
+            f"  - Cycle de dépendances détecté : "
+            f"{' -> '.join(cyc)}"
+        )
+
+    # Dépendances réellement présentes dans le code proposé.
+    bad_targets = {
+        v
+        for u, v in report.imports
+        if u == mod_id
+        and any(v in cyc for cyc in report.cycles)
+    }
+
+    # Recoupement avec les imports extraits du code proposé.
+    for dep in proposed_deps:
+        if any(
+            dep == node
+            or dep in cycle
+            for cycle in report.cycles
+            for node in cycle
+        ):
+            bad_targets.add(dep)
+
+    # Dépendances interdites.
     for viol in report.layer_violations:
         if "dépend de '" in viol:
-            bad_targets.append(viol.split("dépend de '")[1].split("'")[0])
-    unique_bad = sorted(set(bad_targets))
+            bad_targets.add(
+                viol.split("dépend de '")[1].split("'")[0]
+            )
+
+    unique_bad = sorted(bad_targets)
+
+    lines.append("\nAnalyse du code proposé :")
+
+    if added_symbols:
+        lines.append(
+            "  - Symboles publics détectés : "
+            + ", ".join(added_symbols)
+        )
+
+    if proposed_deps:
+        lines.append(
+            "  - Dépendances détectées : "
+            + ", ".join(proposed_deps)
+        )
+
     lines.append("\nSolutions recommandées :")
+
     if unique_bad:
-        lines.append(f"  1. DÉPLACER LE CODE : Déplace ({', '.join(added_symbols) or 'les fonctions'}) hors de `{target_filename}` vers `{unique_bad[0]}`.")
-    lines.append(f"  2. INVERSION DE DÉPENDANCE : Supprime la dépendance vers {', '.join(unique_bad) or 'haut niveau'} dans `{target_filename}`.")
+        lines.append(
+            f"  1. DÉPLACER LE CODE : "
+            f"Déplacer "
+            f"({', '.join(added_symbols) or 'les fonctions'}) "
+            f"hors de `{target_filename}` vers "
+            f"`{unique_bad[0]}`."
+        )
+
+    lines.append(
+        f"  2. INVERSION DE DÉPENDANCE : "
+        f"Supprimer la dépendance vers "
+        f"{', '.join(unique_bad) or 'le module problématique'} "
+        f"dans `{target_filename}`."
+    )
+
     return "\n".join(lines)
+
 
 @dataclass(frozen=True, slots=True)
 class GitArchitectureDiff:

@@ -105,3 +105,49 @@ def test_relative_import(tmp_path):
     report = audit_python_package(str(project))
 
     assert ("services.runner", "database.core") in report.imports
+
+def test_absolute_import_with_package_prefix(tmp_path):
+    project = tmp_path / "project"
+    project.mkdir()
+
+    (project / "core.py").write_text("VALUE = 42\n")
+    (project / "runner.py").write_text(
+        "from project import core\n"
+    )
+
+    report = audit_python_package(str(project))
+
+    assert ("runner", "core") in report.imports
+
+
+def test_absolute_import_with_nested_package_prefix(tmp_path):
+    project = tmp_path / "project"
+    (project / "database").mkdir(parents=True)
+
+    (project / "database" / "core.py").write_text(
+        "VALUE = 42\n"
+    )
+
+    (project / "runner.py").write_text(
+        "import project.database.core\n"
+    )
+
+    report = audit_python_package(str(project))
+
+    assert ("runner", "database.core") in report.imports
+
+
+def test_external_import_does_not_match_internal_module(tmp_path):
+    project = tmp_path / "project"
+    project.mkdir()
+
+    (project / "core.py").write_text("VALUE = 42\n")
+
+    (project / "runner.py").write_text(
+        "import thirdparty.core\n"
+    )
+
+    report = audit_python_package(str(project))
+
+    assert ("runner", "core") not in report.imports
+    assert report.is_valid
